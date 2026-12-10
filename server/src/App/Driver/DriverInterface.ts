@@ -127,6 +127,9 @@ interface DriverInterface {
   /** COUNT(*) query of select (without LIMIT and ORDER BY) - the same for every page and sort, key of counted rows */
   getCountQuery(query: string): string;
 
+  /** rows asked by LIMIT of SELECT, null without LIMIT */
+  getRowLimitOfQuery(query: string): number | null;
+
   /** statements turning checks of foreign keys off and on again - sessions use them, preview of changes shows them */
   foreignKeyChecksOff(scope: ForeignKeyChecksScopeType): ForeignKeyChecksOffInterface;
 

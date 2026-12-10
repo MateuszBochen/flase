@@ -2,7 +2,7 @@ import ProcessInterface from './ProcessInterface';
 
 /** result of single statement executed in SQL console */
 export type StatementResultType =
-  | {kind: 'rows', rows: number, truncated: boolean}
+  | {kind: 'rows', rows: number, truncated: boolean, shownRows?: number}
   | {kind: 'ok', affectedRows: number, changedRows: number, insertId: number, warningCount: number, message: string};
 
 export interface ExecuteStatementsRequestInterface {

@@ -61,7 +61,7 @@ const describeResult = (log: StatementLogType): string => {
   if (log.error) return log.error;
   if (log.result?.kind === 'rows') {
     return log.result.truncated
-      ? `${log.result.rows.toLocaleString()} rows, first ${MAX_ROWS.toLocaleString()} shown`
+      ? `${log.result.rows.toLocaleString()} rows, first ${(log.result.shownRows ?? MAX_ROWS).toLocaleString()} shown`
       : `${log.result.rows.toLocaleString()} row(s)`;
   }
   if (log.result?.kind === 'ok') {

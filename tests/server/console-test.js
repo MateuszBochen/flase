@@ -57,6 +57,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     r = await execute(['SELECT * FROM shop.orders'], {maxRows: 10});
     check('max rows: 10 sent, 500 read, truncated', r.rowsOf(0).length === 10 && r.finished[0].result.rows === 500 && r.finished[0].result.truncated === true, JSON.stringify(r.finished[0].result));
     check('columns with metadata (FK)', r.columnsOf(0)?.columns.find((c) => c.name === 'customer_id')?.reference?.table.name === 'customers');
+    // LIMIT of query above max rows of console - all asked rows are shown
+    r = await execute(['SELECT * FROM shop.orders ORDER BY id LIMIT 50'], {maxRows: 10});
+    check('LIMIT above max rows: all asked rows shown', r.rowsOf(0).length === 50 && r.finished[0].result.truncated === false && r.finished[0].result.shownRows === 50, JSON.stringify(r.finished[0].result));
+    r = await execute(['SELECT * FROM shop.orders ORDER BY id LIMIT 10, 30', 'SELECT * FROM shop.orders ORDER BY id LIMIT 40 OFFSET 5',
+      'SELECT id FROM shop.orders UNION ALL SELECT id FROM shop.orders LIMIT 25', 'SELECT * FROM (SELECT * FROM shop.orders LIMIT 300) x'], {maxRows: 10});
+    check('LIMIT offset, n / LIMIT n OFFSET m / LIMIT of UNION', r.rowsOf(0).length === 30 && r.rowsOf(1).length === 40 && r.rowsOf(2).length === 25,
+      [0, 1, 2].map((i) => r.rowsOf(i).length).join());
+    check('LIMIT of sub query does not count', r.rowsOf(3).length === 10 && r.finished[3].result.truncated === true && r.finished[3].result.shownRows === 10, JSON.stringify(r.finished[3].result));
+    r = await execute(['SELECT a.id FROM shop.orders a CROSS JOIN shop.orders b LIMIT 150000'], {maxRows: 10});
+    check('LIMIT is capped by maximum of console', r.rowsOf(0).length === 100000 && r.finished[0].result.rows === 150000 && r.finished[0].result.shownRows === 100000, JSON.stringify(r.finished[0].result));
 
     // --- rows come in batches, all of them and in order
     r = await execute(['SELECT a.id * 1000 + b.id AS n FROM shop.orders a CROSS JOIN shop.orders b ORDER BY a.id, b.id LIMIT 5000'], {maxRows: 5000});
