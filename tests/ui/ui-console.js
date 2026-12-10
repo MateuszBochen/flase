@@ -156,6 +156,11 @@ const check = (name, ok, info = '') => {
   await waitIdle();
   await consoleTab().getByRole('tab', {name: 'Messages'}).click();
   check('large result truncated', /5,000 rows, first 1,000 shown/.test((await logs())[0]), JSON.stringify(await logs()));
+  await setConsoleText('SELECT * FROM orders a JOIN digits b LIMIT 3000;');
+  await page.keyboard.press('Control+Enter');
+  await waitIdle();
+  await consoleTab().getByRole('tab', {name: 'Messages'}).click();
+  check('LIMIT of query above 1000: all rows shown', /^✓.*3,000 row\(s\)/.test((await logs())[0]), JSON.stringify(await logs()));
 
   // explain
   await setConsoleText('SELECT * FROM orders WHERE customer_id = 8;', 5);

@@ -61,6 +61,30 @@ class SelectAnalyser {
   }
 
   /**
+   * Rows asked by LIMIT of single SELECT (`LIMIT n`, `LIMIT offset, n`, `LIMIT n OFFSET m`, LIMIT of UNION),
+   * null without LIMIT, for LIMIT ALL / parameter and for query which cannot be parsed.
+   */
+  getRowLimit(query: string): number | null {
+    let parsed;
+    try {
+      parsed = this.parser.astify(query, this.options);
+    } catch (e) {
+      return null;
+    }
+    const statements = Array.isArray(parsed) ? parsed : [parsed];
+    if (statements.length !== 1 || statements[0]?.type !== 'select') {
+      return null;
+    }
+    // LIMIT of UNION is kept by its last SELECT
+    let last = statements[0];
+    while (last._next) last = last._next;
+    const limit = statements[0].limit?.value?.length ? statements[0].limit : last.limit;
+    const values = limit?.value || [];
+    const count = limit?.seperator === ',' ? values[1] : values[0];
+    return count?.type === 'number' && Number.isFinite(Number(count.value)) ? Number(count.value) : null;
+  }
+
+  /**
    * Select query changed into count query.
    * Grouped / distinct / UNION queries are wrapped into sub select so rows of result are counted, not rows of table.
    * Aggregates without GROUP BY (SELECT MAX(id) FROM t) have always one row.

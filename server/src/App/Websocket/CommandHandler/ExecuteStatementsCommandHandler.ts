@@ -59,6 +59,9 @@ class ExecuteStatementsCommandHandler extends AbstractCommandHandler<ExecuteStat
     try {
       for (let index = 0; index < data.statements.length; index++) {
         const sql = data.statements[index];
+        // LIMIT of query asks for more rows than the console shows by default - all of them are shown (up to the max)
+        const limit = this.driver.getRowLimitOfQuery(sql);
+        const statementMaxRows = limit && limit > maxRows ? Math.min(limit, LIMIT_MAX_ROWS) : maxRows;
         const resultTabId = `${data.tabId}:${index}`;
         this.send<StatementStartedInterface>(MessageType.STATEMENT_STARTED, {tabId: data.tabId, index, sql});
 
@@ -91,7 +94,7 @@ class ExecuteStatementsCommandHandler extends AbstractCommandHandler<ExecuteStat
                 }
                 return batcher.add(row);
               },
-              maxRows,
+              statementMaxRows,
             );
           } finally {
             // rows of the statement go before its end (finished or error)
@@ -101,7 +104,8 @@ class ExecuteStatementsCommandHandler extends AbstractCommandHandler<ExecuteStat
           executed++;
 
           if (result.kind === 'rows') {
-            this.send<QueryFinishedInterface>(MessageType.QUERY_FINISHED, {tabId: resultTabId, rows: Math.min(result.rows, maxRows), timing: stopwatch.timing()});
+            result = {...result, shownRows: Math.min(result.rows, statementMaxRows)};
+            this.send<QueryFinishedInterface>(MessageType.QUERY_FINISHED, {tabId: resultTabId, rows: result.shownRows!, timing: stopwatch.timing()});
           }
           // following statements use database selected by USE (schema by SET search_path)
           database = this.driver.selectedDatabaseOf(sql) ?? database;

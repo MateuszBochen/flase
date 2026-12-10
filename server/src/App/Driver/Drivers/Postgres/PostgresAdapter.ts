@@ -439,6 +439,10 @@ class PostgresAdapter implements DriverInterface {
     return this.analyser.getCountQuery(query);
   }
 
+  getRowLimitOfQuery(query: string): number | null {
+    return this.analyser.getRowLimit(query);
+  }
+
   getEditableTableOfQuery(query: string): {table: SelectFromType | null, reason?: string} {
     return this.analyser.getEditableTable(query);
   }

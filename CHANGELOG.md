@@ -3,6 +3,13 @@
 All notable changes of Flase are documented here. Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/). A `v*` tag publishes the Docker image of the version.
 
+## [0.13.2] - 2026-12-10
+
+### Fixed
+- **LIMIT of query in SQL console** - console showed at most 1000 rows even when the query asked for more by its
+  `LIMIT` (`LIMIT 5000` showed "5,000 rows, first 1,000 shown"); all rows asked by `LIMIT` of SELECT are shown now,
+  up to 100,000. Query without `LIMIT` still shows the first 1000 rows
+
 ## [0.13.1] - 2026-12-09
 
 ### Fixed
