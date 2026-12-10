@@ -1,7 +1,7 @@
 import DriverInterface from '../../DriverInterface';
 import DatabaseInterface from '../../Interface/Data/DatabaseInterface';
 import {Observable} from 'rxjs';
-import {MysqlError, Pool, PoolConnection} from 'mysql';
+import {Pool, PoolConnection, QueryError} from 'mysql2';
 import RecordType from '../../../../Driver/Type/Data/RecordType';
 import ColumnInterface from '../../Interface/Data/ColumnInterface';
 import SelectFromType from '../../../../Driver/Type/Data/SelectFromType';
@@ -38,6 +38,7 @@ import {deserializeBinaryValue, deserializeBinaryWriteValues} from '../BinaryVal
 import {nodeTlsOptions, tlsOfDsn} from '../../Tls/DsnTls';
 import Settings from '../../../Settings/Settings';
 import {installMysqlTlsIdentityCheck} from './MysqlTlsIdentity';
+import {closeConnectionNow, failWithConnection} from './MysqlConnectionClose';
 import MysqlDatabaseOperations from './MysqlDatabaseOperations';
 import SshTunnel from '../../Ssh/SshTunnel';
 import MysqlServerAdmin from './MysqlServerAdmin';
@@ -55,7 +56,10 @@ import {DatabaseOperationType, MaintenanceResultInterface} from '../../Interface
 import {DumpProgressCallbackType} from '../../../Transfer/DumpParts';
 import {MYSQL_SYNTAX} from './MysqlSyntax';
 import DriverFeaturesInterface from '../../DriverFeaturesInterface';
-const mysql = require('mysql');
+const mysql = require('mysql2');
+
+/** idle connection of pool is closed by driver after this time */
+const IDLE_CONNECTION_MS = 10 * 60 * 1000;
 
 /** statements refused on read only connection - besides rules of read only mode common to all databases */
 const READ_ONLY_RULES: ReadOnlyRuleType[] = [
@@ -110,12 +114,12 @@ class MysqlAdapter implements DriverInterface {
 
     // check credentials with first connection
     return new Promise((resolve, reject) => {
-      pool.getConnection((err: MysqlError, connection: PoolConnection) => {
+      pool.getConnection((err: NodeJS.ErrnoException | null, connection: PoolConnection) => {
         if (err) {
           this.log(err);
           pool.end();
           // other server (e.g. PostgreSQL) on the port accepts connection but never sends MySQL handshake
-          if (err.code === 'PROTOCOL_SEQUENCE_TIMEOUT' || /^Handshake inactivity timeout/.test(err.message)) {
+          if (err.code === 'ETIMEDOUT' || err.code === 'PROTOCOL_SEQUENCE_TIMEOUT' || /^Handshake inactivity timeout/.test(err.message)) {
             err.message = `Server did not answer as MySQL / MariaDB in ${Math.round(Settings.getConnectTimeoutMs() / 1000)} s - check port and driver of DSN (${err.message})`;
           }
           reject(err);
@@ -169,15 +173,23 @@ class MysqlAdapter implements DriverInterface {
     const address = this.tunnel?.address();
     return mysql.createPool({
       host: address?.host ?? this.dsnOptions.host,
-      ssl: tlsOptions ? {...tlsOptions, ...(dsnTls.mode === 'verify-full' ? {verifyIdentity: this.dsnOptions.host} : {})} : undefined,
+      ssl: tlsOptions ? {...tlsOptions, ...(dsnTls.mode === 'verify-full' ? {expectedHost: this.dsnOptions.host} : {})} : undefined,
       // undefined falls back to the driver default (3306)
       port: address?.port ?? this.dsnOptions.port,
       user: this.connectionData.userData.username,
       password: this.connectionData.userData.password,
-      insecureAuth: true,
       connectTimeout: Settings.getConnectTimeoutMs(),
+      // caching_sha2_password (default of MySQL 8.4) without TLS needs RSA public key of server for the first login
+      // after restart of server / change of password - fetched from server as mysqlnd of phpMyAdmin does
+      allowPublicKeyRetrieval: true,
       multipleStatements: true,
       connectionLimit: 5,
+      // idle connections stay open (driver closes them after 60 s) - the session releases them after
+      // IDLE_CONNECTION_RELEASE_SECONDS, opening of connection costs round trips of handshake with remote database
+      maxIdle: 5,
+      idleTimeout: IDLE_CONNECTION_MS,
+      // JSON as it is in database (driver parses it to object by default)
+      jsonStrings: true,
       // values must stay as they are in database - dates without timezone shift, big numbers without rounding
       dateStrings: true,
       supportBigNumbers: true,
@@ -190,7 +202,7 @@ class MysqlAdapter implements DriverInterface {
 
   openSession(database: string | null, tabId?: string): Promise<DriverSessionInterface> {
     return new Promise((resolve, reject) => {
-      this.getSessionPool().getConnection((err: MysqlError, connection: PoolConnection) => {
+      this.getSessionPool().getConnection((err: NodeJS.ErrnoException | null, connection: PoolConnection) => {
         if (err) {
           reject(err);
           return;
@@ -208,7 +220,7 @@ class MysqlAdapter implements DriverInterface {
           return session;
         };
 
-        const done = (useErr: MysqlError | null | undefined) => {
+        const done = (useErr: QueryError | null | undefined) => {
           if (useErr) {
             connection.release();
             reject(useErr);
@@ -244,7 +256,10 @@ class MysqlAdapter implements DriverInterface {
   }
 
   async getProcessList(): Promise<ProcessInterface[]> {
-    const ownThreads = new Set<number>(([] as any[]).concat(...[this.pool, this.sessionPool].map((pool) => (pool as any)?._allConnections || [])).map((connection: any) => connection.threadId));
+    // connections of pools of the driver (queue with toArray)
+    const ownThreads = new Set<number>([this.pool, this.sessionPool]
+      .flatMap((pool) => (pool as any)?._allConnections?.toArray() || [])
+      .map((connection: any) => connection.threadId));
     const rows = await this.queryRows('SHOW FULL PROCESSLIST');
     return rows.map((row) => ({
       id: Number(row.Id),
@@ -399,7 +414,7 @@ class MysqlAdapter implements DriverInterface {
   getColumnsOfTable(databaseName: string, selectFromType:SelectFromType): Promise<ColumnInterface[]> {
     const showColumnsQuery = mysql.format('SHOW COLUMNS FROM ??.??', [databaseName, selectFromType.table]);
     const columnsOfTable = new Promise<any[]>((resolve, reject) => {
-      this.getPool().query(showColumnsQuery, (err: MysqlError | null, columns: any) => err ? reject(err) : resolve(columns));
+      this.getPool().query(showColumnsQuery, (err: QueryError | null, columns: any) => err ? reject(err) : resolve(columns));
     });
     // both queries at once (two connections of pool) - with remote database one round trip instead of two
     const references = this.getReferencesColumns(databaseName, selectFromType.table);
@@ -666,13 +681,13 @@ class MysqlAdapter implements DriverInterface {
    */
   private runOnOneConnection(database: string | null, statements: string[], onRows?: (rows: any[]) => void): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.getPool().getConnection(async (err: MysqlError, connection: PoolConnection) => {
+      this.getPool().getConnection(async (err: NodeJS.ErrnoException | null, connection: PoolConnection) => {
         if (err) {
           reject(err);
           return;
         }
         const query = (sql: string, params: any[] = []) => new Promise<any>((done, fail) => {
-          connection.query(sql, params, (queryError: MysqlError | null, rows: any) => queryError ? fail(queryError) : done(rows));
+          connection.query(sql, params, (queryError: QueryError | null, rows: any) => queryError ? fail(queryError) : done(rows));
         });
         let failure: any = null;
         try {
@@ -700,7 +715,7 @@ class MysqlAdapter implements DriverInterface {
         }
         connection.changeUser({}, (resetError) => {
           if (resetError) {
-            connection.destroy();
+            closeConnectionNow(connection);
           } else {
             connection.release();
           }
@@ -784,13 +799,13 @@ class MysqlAdapter implements DriverInterface {
    */
   private queryStats(sql: string, params: any[] = []): Promise<any[]> {
     return new Promise((resolve, reject) => {
-      this.getPool().getConnection((err: MysqlError, connection: PoolConnection) => {
+      this.getPool().getConnection((err: NodeJS.ErrnoException | null, connection: PoolConnection) => {
         if (err) {
           reject(err);
           return;
         }
         connection.query('SET SESSION information_schema_stats_expiry = 0', () => {
-          connection.query(sql, params, (queryError: MysqlError | null, rows: any[]) => {
+          connection.query(sql, params, (queryError: QueryError | null, rows: any[]) => {
             connection.release();
             queryError ? reject(queryError) : resolve(rows);
           });
@@ -801,7 +816,7 @@ class MysqlAdapter implements DriverInterface {
 
   private queryRows(sql: string, params: any[] = []): Promise<any[]> {
     return new Promise((resolve, reject) => {
-      this.getPool().query(sql, params, (err: MysqlError | null, rows: any[]) => err ? reject(err) : resolve(rows));
+      this.getPool().query(sql, params, (err: QueryError | null, rows: any[]) => err ? reject(err) : resolve(rows));
     });
   }
 
@@ -1028,7 +1043,7 @@ class MysqlAdapter implements DriverInterface {
       const taken: PoolConnection[] = [];
       let settled = 0;
       for (let i = 0; i < count; i++) {
-        pool.getConnection((err: MysqlError, connection: PoolConnection) => {
+        pool.getConnection((err: NodeJS.ErrnoException | null, connection: PoolConnection) => {
           if (!err) taken.push(connection);
           // all are held at once, so the pool opens new ones instead of giving the same idle connection
           if (++settled === count) taken.forEach((item) => item.release());
@@ -1057,11 +1072,24 @@ class MysqlAdapter implements DriverInterface {
     this.log(`Query Stream: ${query}`);
 
     return new Observable(observer => {
-      this.getPool().query(query)
-        .on('error', (error: MysqlError) => observer.error(error))
-        .on('result', (row: RecordType) => observer.next(row))
-        // 'end' is emitted also after error - complete is then ignored by rxjs
-        .on('end', () => observer.complete());
+      this.getPool().getConnection((err: NodeJS.ErrnoException | null, connection: PoolConnection) => {
+        if (err) {
+          observer.error(err);
+          return;
+        }
+        failWithConnection(connection, connection.query(query))
+          .on('error', (error: QueryError) => {
+            // lost connection is removed from pool by driver
+            connection.release();
+            observer.error(error);
+          })
+          .on('result', (row: RecordType) => observer.next(row))
+          // 'end' is emitted also after error of server - release / complete are then ignored
+          .on('end', () => {
+            connection.release();
+            observer.complete();
+          });
+      });
     });
   }
 
@@ -1080,13 +1108,13 @@ class MysqlAdapter implements DriverInterface {
       `;
 
     return new Promise((resolve, reject) => {
-      this.getPool().query(sql, [databaseName, tableName], (err: MysqlError | null, results: MysqlColumnReference[]) => {
+      this.getPool().query(sql, [databaseName, tableName], (err: QueryError | null, results: any) => {
         if (err) {
           reject(err);
           return;
         }
 
-        const converted = results.map((result) => MysqlAdapter.toReference(result, databaseName));
+        const converted = (results as MysqlColumnReference[]).map((result) => MysqlAdapter.toReference(result, databaseName));
 
         resolve(converted);
       });
@@ -1127,7 +1155,7 @@ class MysqlAdapter implements DriverInterface {
       return;
     }
     try {
-      this.pool.query('SELECT 1 + 1 AS solution', (err: MysqlError | null) => {
+      this.pool.query('SELECT 1 + 1 AS solution', (err: QueryError | null) => {
         if (err) {
           console.log(err.code); // 'ER_BAD_DB_ERROR'
         }

@@ -154,7 +154,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // BEGIN without COMMIT - session goes back to the pool without its transaction (locks would block other connections)
     r = await execute(['USE shop', 'BEGIN', "UPDATE edit_test SET name = 'locked by console' WHERE id = 1"]);
     await sleep(300);
-    const direct = require('mysql').createConnection({host: dsn.replace('mysql://', ''), user: 'flase', password: 'flase', database: 'shop'});
+    const direct = require('mysql2').createConnection({host: dsn.replace('mysql://', ''), user: 'flase', password: 'flase', database: 'shop'});
     const directQuery = (q) => new Promise((resolve) => direct.query(q, (error, rows) => resolve(error ? error.message : rows)));
     await directQuery('SET SESSION innodb_lock_wait_timeout = 2');
     const lockResult = await directQuery("UPDATE edit_test SET name = name WHERE id = 1");

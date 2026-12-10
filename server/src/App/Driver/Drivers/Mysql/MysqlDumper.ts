@@ -1,8 +1,9 @@
-import {Pool, PoolConnection} from 'mysql';
+import {Pool, PoolConnection} from 'mysql2';
 import {PassThrough} from 'stream';
 import {DumpOptionsInterface} from '../../Interface/Data/TransferInterface';
 import {dumpPartsOf, DumpProgressCallbackType, DumpProgressType} from '../../../Transfer/DumpParts';
-const mysql = require('mysql');
+import {closeConnectionNow, failWithConnection} from './MysqlConnectionClose';
+const mysql = require('mysql2');
 
 /** one INSERT statement holds about this many bytes of values */
 const INSERT_BATCH_BYTES = 1024 * 1024;
@@ -150,7 +151,7 @@ class MysqlDumper {
       return {tables: this.tables, rows: this.rows, withoutPrimaryKey: this.withoutPrimaryKey};
     } finally {
       // stopped dump may leave a paused SELECT stream - such connection must not go back to the pool
-      completed ? this.connection.release() : this.connection.destroy();
+      completed ? this.connection.release() : closeConnectionNow(this.connection);
       this.connection = null;
     }
   }
@@ -219,7 +220,7 @@ class MysqlDumper {
       // Buffer -> X'..', dates are strings (dateStrings), numbers keep precision (bigNumberStrings)
       : `(${columns.map((column) => mysql.escape(row[column])).join(', ')})`;
     // stream of mysql package (readable-stream 2) cannot be iterated - native stream can, backpressure is kept by pipe
-    const source = this.connection!.query(mysql.format(`SELECT ?? FROM ??.??`, [columns, this.options.database, table]))
+    const source = failWithConnection(this.connection!, this.connection!.query(mysql.format(`SELECT ?? FROM ??.??`, [columns, this.options.database, table])))
       .stream({highWaterMark: 100});
     const stream = new PassThrough({objectMode: true, highWaterMark: 100});
     // pipe does not pass errors - failed SELECT (table changed, connection lost) would be unhandled and stop the server

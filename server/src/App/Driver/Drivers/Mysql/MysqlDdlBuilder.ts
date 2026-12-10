@@ -6,7 +6,7 @@ import {
   StructureChangeType,
 } from '../../Interface/Data/StructureChangeInterface';
 import {foreignKeyParts} from '../ForeignKey';
-const mysql = require('mysql');
+const mysql = require('mysql2');
 
 /** CURRENT_TIMESTAMP family is allowed without parentheses, also on older servers */
 const TIMESTAMP_EXPRESSION = /^(current_timestamp|now|localtime|localtimestamp)(\(\s*\d*\s*\))?$/i;

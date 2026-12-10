@@ -15,7 +15,7 @@ import {
 import MysqlReplication from './MysqlReplication';
 import {formatBytesText, percentText} from '../ServerText';
 import {productOfVersion} from '../../Engines';
-const mysql = require('mysql');
+const mysql = require('mysql2');
 
 type QueryRowsType = (sql: string, params?: any[]) => Promise<any[]>;
 

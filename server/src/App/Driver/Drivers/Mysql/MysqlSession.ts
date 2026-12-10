@@ -1,4 +1,4 @@
-import {FieldInfo, MysqlError, PoolConnection} from 'mysql';
+import {FieldPacket, PoolConnection, QueryError} from 'mysql2';
 import DriverSessionInterface, {RowSinkType} from '../../DriverSessionInterface';
 import TotalCountDto from '../../../../Driver/Dto/TotalCountDto';
 import UpdateResultType from '../../../../Driver/Type/UpdateResultType';
@@ -13,6 +13,7 @@ import {ForeignKeyChecksOffInterface, TransactionOptionsInterface} from '../../F
 /** session variable - the same for transaction and session, set back after transaction also when it failed */
 export const MYSQL_FOREIGN_KEY_CHECKS_OFF: ForeignKeyChecksOffInterface = {before: ['SET FOREIGN_KEY_CHECKS = 0'], after: ['SET FOREIGN_KEY_CHECKS = 1']};
 import CountTimeoutError from '../../Query/CountTimeoutError';
+import {closeConnectionNow, failWithConnection} from './MysqlConnectionClose';
 
 /** select stopped by time limit - MySQL ER_QUERY_TIMEOUT, MariaDB ER_STATEMENT_TIMEOUT, interrupted query (TiDB) */
 const TIMEOUT_ERRORS = [3024, 1969, 1317];
@@ -94,12 +95,12 @@ class MysqlSession implements DriverSessionInterface {
       let failed = false;
 
       // values are nested by table alias, so same column names of joined tables do not overwrite each other
-      this.connection.query({sql: query, nestTables: true})
-        .on('error', (error: MysqlError) => {
+      failWithConnection(this.connection, this.connection.query({sql: query, nestTables: true}))
+        .on('error', (error: QueryError) => {
           failed = true;
           reject(error);
         })
-        .on('fields', (fields: FieldInfo[]) => {
+        .on('fields', (fields: FieldPacket[]) => {
           resultFields = MysqlSession.toResultFields(fields || []);
           onFields(resultFields);
         })
@@ -126,7 +127,7 @@ class MysqlSession implements DriverSessionInterface {
 
   updateQuery(query: string): Promise<UpdateResultType> {
     return new Promise((resolve, reject) => {
-      this.connection.query(query, (err: MysqlError | null, result: any) => {
+      this.connection.query(query, (err: QueryError | null, result: any) => {
         if (err) {
           reject(err);
           return;
@@ -134,7 +135,7 @@ class MysqlSession implements DriverSessionInterface {
 
         resolve({
           affectedRows: +result.affectedRows,
-          message: `${result.message}): ${query}`,
+          message: `(${MysqlSession.okMessage(result)}): ${query}`,
         });
       });
     });
@@ -208,12 +209,12 @@ class MysqlSession implements DriverSessionInterface {
       let okPacket: any = null;
       let failed = false;
 
-      this.connection.query({sql, nestTables: true})
-        .on('error', (error: MysqlError) => {
+      failWithConnection(this.connection, this.connection.query({sql, nestTables: true}))
+        .on('error', (error: QueryError) => {
           failed = true;
           reject(error);
         })
-        .on('fields', (fields: FieldInfo[]) => {
+        .on('fields', (fields: FieldPacket[]) => {
           // procedures can return more result sets - only the first one is shown
           if (!resultFields && fields) {
             resultFields = MysqlSession.toResultFields(fields);
@@ -221,7 +222,7 @@ class MysqlSession implements DriverSessionInterface {
           }
         })
         .on('result', (row: any) => {
-          if (row?.constructor?.name === 'OkPacket') {
+          if (row?.constructor?.name === 'ResultSetHeader') {
             okPacket = row;
             return;
           }
@@ -248,8 +249,8 @@ class MysqlSession implements DriverSessionInterface {
               affectedRows: Number(okPacket?.affectedRows || 0),
               changedRows: Number(okPacket?.changedRows || 0),
               insertId: Number(okPacket?.insertId || 0),
-              warningCount: Number(okPacket?.warningCount || 0),
-              message: String(okPacket?.message || '').replace(/^\(|\)$/g, '').trim(),
+              warningCount: Number(okPacket?.warningStatus || 0),
+              message: MysqlSession.okMessage(okPacket),
             });
           }
         });
@@ -285,11 +286,16 @@ class MysqlSession implements DriverSessionInterface {
     // transaction left open (BEGIN without COMMIT, autocommit = 0) and LOCK TABLES of interrupted import (mysqldump)
     // would block other connections while this one waits in the pool - reset of session rolls back, unlocks tables,
     // drops temporary tables and SET variables, as it would at the next use of the connection
-    this.connection.changeUser({}, (error) => error ? this.connection.destroy() : this.connection.release());
+    this.connection.changeUser({}, (error) => error ? closeConnectionNow(this.connection) : this.connection.release());
+  }
+
+  /** information of OK packet of server, e.g. "Rows matched: 1  Changed: 1  Warnings: 0" */
+  private static okMessage(result: any): string {
+    return String(result?.info || '').replace(/^\(|\)$/g, '').trim();
   }
 
   /** key is column name, `table.name` when name repeats in result */
-  private static toResultFields(fields: FieldInfo[]): ResultFieldInterface[] {
+  private static toResultFields(fields: FieldPacket[]): ResultFieldInterface[] {
     const nameCount = new Map<string, number>();
     fields.forEach((field) => nameCount.set(field.name, (nameCount.get(field.name) || 0) + 1));
 
@@ -307,14 +313,14 @@ class MysqlSession implements DriverSessionInterface {
         orgName: field.orgName,
         table: field.table,
         orgTable: field.orgTable,
-        db: field.db,
+        db: field.db ?? field.schema ?? '',
       };
     });
   }
 
   private query(sql: string): Promise<any> {
     return new Promise((resolve, reject) => {
-      this.connection.query(sql, (err: MysqlError | null, result: any) => err ? reject(err) : resolve(result));
+      this.connection.query(sql, (err: QueryError | null, result: any) => err ? reject(err) : resolve(result));
     });
   }
 }

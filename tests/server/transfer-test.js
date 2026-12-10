@@ -28,7 +28,7 @@ const syncFlushedGzip = (text) => new Promise((resolve) => {
 /** own connection, not of Flase - locked table makes it wait for lock_wait_timeout */
 const directQuery = (host, sql, user = 'flase') => new Promise((resolve) => {
   const [hostname, port] = host.split(':');
-  const connection = require('mysql').createConnection({host: hostname, port: Number(port) || 3306, user, password: user === 'root' ? 'root' : 'flase', database: 'shop'});
+  const connection = require('mysql2').createConnection({host: hostname, port: Number(port) || 3306, user, password: user === 'root' ? 'root' : 'flase', database: 'shop'});
   connection.query('SET SESSION lock_wait_timeout = 3', () => connection.query(sql, (error, rows) => {
     connection.destroy();
     resolve({ok: !error, error: error?.message, rows});
