@@ -1,6 +1,6 @@
 // idle connection release: node release-test.js   (NODE_PATH=server/node_modules, network flase_default)
 const WebSocket = require('ws');
-const mysql = require('mysql');
+const mysql = require('mysql2');
 const BASE = 'http://php_flase:3001';
 
 let failures = 0;

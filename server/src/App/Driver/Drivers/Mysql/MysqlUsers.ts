@@ -6,7 +6,7 @@ import {
   UserManagerInterface,
   UserStatementInterface,
 } from '../../Interface/Data/UserInterface';
-const mysql = require('mysql');
+const mysql = require('mysql2');
 
 const TABLE_PRIVILEGES = ['ALL PRIVILEGES', 'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'DROP', 'ALTER', 'INDEX',
   'REFERENCES', 'CREATE VIEW', 'SHOW VIEW', 'TRIGGER'];

@@ -25,9 +25,9 @@ services:
   mysql:
     image: mysql:8.4
     container_name: flase_mysql
-    # `mysql` npm package needs mysql_native_password (disabled by default since 8.4)
+    # accounts use caching_sha2_password - default authentication of MySQL 8.4
     # log_bin_trust_function_creators - triggers of imported dumps can be created without SUPER privilege
-    command: ["--mysql-native-password=ON", "--log-bin-trust-function-creators=1"]
+    command: ["--log-bin-trust-function-creators=1"]
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_USER: flase
@@ -36,7 +36,7 @@ services:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./docker/db/mysql/mysql-native-auth.sql:/docker-entrypoint-initdb.d/01-mysql-native-auth.sql:ro
+      - ./docker/db/mysql/mysql-roles.sql:/docker-entrypoint-initdb.d/01-mysql-roles.sql:ro
       - ./docker/db/mysql/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]

@@ -9,7 +9,7 @@ import {DatabaseOperationType, MaintenanceActionType} from '../../Interface/Data
 import MysqlDdlBuilder from './MysqlDdlBuilder';
 import SqlText from '../../Query/SqlText';
 import {MYSQL_SYNTAX} from './MysqlSyntax';
-const mysql = require('mysql');
+const mysql = require('mysql2');
 
 type QueryRowsType = (sql: string, params?: any[]) => Promise<any[]>;
 

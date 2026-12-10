@@ -3,6 +3,14 @@
 All notable changes of Flase are documented here. Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/). A `v*` tag publishes the Docker image of the version.
 
+## [0.13.1] - 2026-12-09
+
+### Fixed
+- **Login to MySQL 8.4 with its default authentication `caching_sha2_password`** - driver of MySQL / MariaDB is
+  `mysql2` (package `mysql` supports only `mysql_native_password`, which MySQL 8.4 disables by default). Without TLS
+  the RSA public key of the server is fetched for the first login after restart of the server or change of password,
+  as mysqlnd of phpMyAdmin does. Test MySQL of docker-compose uses the default authentication now
+
 ## [0.13.0] - 2026-11-26
 
 ### Added

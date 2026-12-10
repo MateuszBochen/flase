@@ -6,7 +6,7 @@ import {
   ReplicationSummaryItemInterface,
   ReplicationTableInterface,
 } from '../../Interface/Data/ServerInterface';
-const mysql = require('mysql');
+const mysql = require('mysql2');
 
 type QueryRowsType = (sql: string, params?: any[]) => Promise<any[]>;
 
