@@ -51,8 +51,11 @@ class ResultColumnsBuilder {
     }));
   }
 
-  /** withEditable - false: result is always read only (e.g. SQL console) */
-  build(fields: ResultFieldInterface[], withEditable: boolean = true): ResultColumnsType {
+  /**
+   * keyRequired - rows are editable only when they are identified by primary key (SQL console),
+   * readOnly - reason why result is never editable
+   */
+  build(fields: ResultFieldInterface[], options: {keyRequired?: boolean, readOnly?: string | null} = {}): ResultColumnsType {
     const columns = fields.map((field) => {
       const tableColumn = field.orgTable
         ? this.metadata.get(`${field.db}.${field.orgTable}`)?.find((column) => column.name === field.orgName)
@@ -65,9 +68,9 @@ class ResultColumnsBuilder {
       return {...tableColumn, name: field.name, key: field.key, orgName: field.orgName, alias: field.table};
     });
 
-    const {editable, readOnlyReason} = withEditable
-      ? this.resolveEditable(columns)
-      : {editable: null, readOnlyReason: 'Results of SQL console are read only'};
+    const {editable, readOnlyReason} = options.readOnly
+      ? {editable: null, readOnlyReason: options.readOnly}
+      : this.resolveEditable(columns, !!options.keyRequired);
     if (!editable) {
       columns.forEach((column) => column.editable = false);
     }
@@ -76,7 +79,7 @@ class ResultColumnsBuilder {
   }
 
   /** rows are editable when they come from single table and the row can be identified */
-  private resolveEditable(columns: ColumnInterface[]): {editable: EditableResultInterface | null, readOnlyReason?: string} {
+  private resolveEditable(columns: ColumnInterface[], keyRequired: boolean): {editable: EditableResultInterface | null, readOnlyReason?: string} {
     const analysis = this.driver.getEditableTableOfQuery(this.query);
     if (!analysis.table) {
       return {editable: null, readOnlyReason: analysis.reason};
@@ -89,8 +92,13 @@ class ResultColumnsBuilder {
     }
 
     const primaryKey = tableColumns.filter((column) => column.primaryKey);
+    if (keyRequired && !primaryKey.length) {
+      return {editable: null, readOnlyReason: 'Table has no primary key - open the table to edit its rows'};
+    }
     const primaryKeyInResult = primaryKey.map((keyColumn) => {
-      return columns.find((column) => column.orgName === keyColumn.name && column.table.name === analysis.table!.table)?.key;
+      return columns.find((column) => column.orgName === keyColumn.name && column.table.name === analysis.table!.table
+        // column without structure comes from table of other database (selected by statement built at run time)
+        && (!keyRequired || column.primaryKey))?.key;
     });
 
     if (primaryKeyInResult.some((name) => name === undefined)) {

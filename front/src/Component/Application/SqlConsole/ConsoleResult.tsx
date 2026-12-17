@@ -9,6 +9,8 @@ import {CellValueType} from '../../Table/Interface/RecordsViewPropsInterface';
 import DriverFactory from '../../../Library/Database/Driver/DriverFactory';
 import openTableTab from '../TableRecords/openTableTab';
 import './ConsoleResult.css';
+import useRowChanges from '../../Table/Edit/useRowChanges';
+import useConnectionSettings from '../../../Library/Connection/useConnectionSettings';
 import QueryTiming from '../../../Library/Timing/QueryTiming';
 
 interface ConsoleResultPropsInterface {
@@ -16,11 +18,19 @@ interface ConsoleResultPropsInterface {
   connection: ConnectionDataInterface;
   /** file name of export */
   name: string;
+  /** count of changes of rows which were not submitted */
+  onPendingCount?: (tabId: string, count: number) => void;
 }
 
-/** ConsoleResult - rows of one statement in the data grid (read only) */
+/** ConsoleResult - rows of one statement in the data grid - rows identified by primary key can be changed and deleted */
 export default (props: ConsoleResultPropsInterface) => {
   const recordsRef = useRef<RecordsViewRefInterface | null>(null);
+  const connection = useConnectionSettings(props.connection);
+  const {submitting, onPreviewChanges, onSubmitChanges, previewElement} = useRowChanges(props.connection, null, props.buffer.tabId, recordsRef);
+
+  const {onPendingCount} = props;
+  const bufferTabId = props.buffer.tabId;
+  const pendingCountChanged = useCallback((count: number) => onPendingCount?.(bufferTabId, count), [onPendingCount, bufferTabId]);
 
   useEffect(() => {
     const view = recordsRef.current!;
@@ -35,7 +45,7 @@ export default (props: ConsoleResultPropsInterface) => {
 
     // what came before the view was shown
     if (buffer.columns) {
-      view.setColumns(buffer.columns, null, buffer.readOnlyReason);
+      view.setColumns(buffer.columns, buffer.editable, buffer.readOnlyReason);
     }
     view.addRows(buffer.rows);
     if (buffer.finished !== null) {
@@ -44,7 +54,7 @@ export default (props: ConsoleResultPropsInterface) => {
 
     return buffer.subscribe((event) => {
       if (event.type === 'columns') {
-        view.setColumns(event.columns, null, event.readOnlyReason);
+        view.setColumns(event.columns, event.editable, event.readOnlyReason);
       } else if (event.type === 'rows') {
         view.appendRows(event.rows);
       } else {
@@ -81,7 +91,13 @@ export default (props: ConsoleResultPropsInterface) => {
         onOpenReference={onOpenReference}
         exportName={props.name}
         timingTabId={props.buffer.tabId}
+        onPreviewChanges={onPreviewChanges}
+        onSubmitChanges={connection.readOnly ? undefined : onSubmitChanges}
+        submitting={submitting}
+        withoutInsert
+        onPendingCount={pendingCountChanged}
       />
+      {previewElement}
     </div>
   );
 }

@@ -18,6 +18,8 @@ import QueryStopwatch from '../Result/QueryStopwatch';
 
 const DEFAULT_MAX_ROWS = 1000;
 const LIMIT_MAX_ROWS = 100000;
+/** temporary table hides table of the same name - rows would be saved into the other one, in other session */
+const TEMPORARY_TABLE = /\b(CREATE\s+(OR\s+REPLACE\s+)?|INTO\s+)((GLOBAL|LOCAL)\s+)?TEMP(ORARY)?\b/i;
 
 /**
  * SQL console - statements are executed one by one in one session (USE, variables and transactions are kept).
@@ -55,6 +57,7 @@ class ExecuteStatementsCommandHandler extends AbstractCommandHandler<ExecuteStat
     let executed = 0;
     let failed = 0;
     let database = data.database || null;
+    let temporaryTables = false;
     const readOnly = ReadOnlyGuard.isReadOnly(this.command);
     try {
       for (let index = 0; index < data.statements.length; index++) {
@@ -63,6 +66,7 @@ class ExecuteStatementsCommandHandler extends AbstractCommandHandler<ExecuteStat
         const limit = this.driver.getRowLimitOfQuery(sql);
         const statementMaxRows = limit && limit > maxRows ? Math.min(limit, LIMIT_MAX_ROWS) : maxRows;
         const resultTabId = `${data.tabId}:${index}`;
+        temporaryTables = temporaryTables || TEMPORARY_TABLE.test(sql);
         this.send<StatementStartedInterface>(MessageType.STATEMENT_STARTED, {tabId: data.tabId, index, sql});
 
         const started = Date.now();
@@ -86,7 +90,7 @@ class ExecuteStatementsCommandHandler extends AbstractCommandHandler<ExecuteStat
           try {
             result = await session.execute(
               sql,
-              (fields) => this.send<SingleSelectColumnInterface>(MessageType.SINGLE_SELECT_COLUMN, {tabId: resultTabId, ...columnsBuilder.build(fields, false)}),
+              (fields) => this.send<SingleSelectColumnInterface>(MessageType.SINGLE_SELECT_COLUMN, {tabId: resultTabId, ...columnsBuilder.build(fields, {keyRequired: true, readOnly: temporaryTables ? 'Script works with temporary tables' : null})}),
               (row) => {
                 if (firstRow) {
                   firstRow = false;

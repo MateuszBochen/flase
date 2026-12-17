@@ -20,16 +20,11 @@ import OrderDirectionWasChanged from '../Event/OrderDirectionWasChanged';
 import SortDirectionDataInterface from '../Interface/SortDirectionDataInterface';
 import QueryFinishedInterface from '../../../../Library/Record/Interface/QueryFinishedInterface';
 import QueryErrorInterface from '../../../../Library/Record/Interface/QueryErrorInterface';
-import EditableResultInterface from '../../../../Library/Record/Interface/EditableResultInterface';
-import RowChangeInterface from '../../../../Library/Record/Interface/RowChangeInterface';
 import RecordManager from '../../../../Library/Record/RecordManager';
-import RowChangesResultInterface from '../../../../Library/Record/Interface/RowChangesResultInterface';
 import CommandType from '../../../../Library/WebSocket/Enum/CommandType';
 import QueryRefreshWasRequested from '../Event/QueryRefreshWasRequested';
-import Popup from '../../../../UI/Popup/Popup';
-import Button from '../../../../UI/Button/Button';
 import toast from 'react-hot-toast';
-import {CellValueType, QuickFilterOperatorType, RowChangesOptionsType} from '../../../Table/Interface/RecordsViewPropsInterface';
+import {CellValueType, QuickFilterOperatorType} from '../../../Table/Interface/RecordsViewPropsInterface';
 import FilterWasRequested from '../Event/FilterWasRequested';
 import DriverFactory from '../../../../Library/Database/Driver/DriverFactory';
 import openTableTab from '../openTableTab';
@@ -37,17 +32,8 @@ import ConsoleApi from '../../../../Library/Console/ConsoleApi';
 import TabMessages from '../../../../Library/WebSocket/TabMessages';
 import {SingleRowType} from '../../../Table/Interface/RecordsViewPropsInterface';
 import useConnectionSettings from '../../../../Library/Connection/useConnectionSettings';
+import useRowChanges from '../../../Table/Edit/useRowChanges';
 import useReloadAfterLogin from '../../../../Library/Connection/useReloadAfterLogin';
-
-type PendingSubmitType = {
-  editable: EditableResultInterface;
-  changes: RowChangeInterface[];
-  options: RowChangesOptionsType;
-};
-
-type SqlPreviewType = {
-  statements: string[];
-};
 
 /** GridView */
 export default (props: GridViewPropsInterface) => {
@@ -57,10 +43,6 @@ export default (props: GridViewPropsInterface) => {
   const columnsRef = useRef<string>('*');
   const exportCounter = useRef<number>(0);
 
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [sqlPreview, setSqlPreview] = useState<SqlPreviewType | null>(null);
-  /** changes waiting for preview answer / confirmation */
-  const pendingSubmit = useRef<PendingSubmitType | null>(null);
   /** ORDER BY of current query - shown in headers */
   const [sortOrder, setSortOrder] = useState<OrderItemType[]>([]);
   /** next reload is refresh after save - keep scroll position */
@@ -124,8 +106,7 @@ export default (props: GridViewPropsInterface) => {
   const reloadAfterLogin = useReloadAfterLogin(props.connection, () => EventBus.emit<string>(new QueryRefreshWasRequested(props.tabId)));
 
   /**
-   * messages of the tab: columns -> rows -> finished -> total count (or error at any point),
-   * answers of row changes
+   * messages of the tab: columns -> rows -> finished -> total count (or error at any point)
    */
   useEffect(() => TabMessages.subscribe<any>(props.tabId, (message) => {
     const records = recordsRef.current;
@@ -151,59 +132,20 @@ export default (props: GridViewPropsInterface) => {
       case MessageType.QUERY_ERROR: {
         const payload = message.payload as QueryErrorInterface;
         if (payload.command === CommandType.APPLY_ROW_CHANGES) {
-          // keep grid and pending changes, error itself is shown as toast
-          setSubmitting(false);
+          // grid and pending changes are kept (useRowChanges)
           return;
         }
         if (payload.disconnected) reloadAfterLogin();
         records.setError(payload.error);
         break;
       }
-      case MessageType.ROW_CHANGES_PREVIEW:
-        setSubmitting(false);
-        setSqlPreview({statements: (message.payload as RowChangesResultInterface).statements});
-        break;
-      case MessageType.ROW_CHANGES_APPLIED:
-        setSubmitting(false);
-        setSqlPreview(null);
-        pendingSubmit.current = null;
-        toast.success(`Saved, ${(message.payload as RowChangesResultInterface).affectedRows} row(s) affected`);
-        // updated / deleted rows are changed in place, grid stays where it is
-        if (records.commitChanges()) {
-          keepScrollOnReload.current = true;
-          EventBus.emit<string>(new QueryRefreshWasRequested(props.tabId));
-        }
-        break;
     }
   }), [props.tabId]);
 
-  const sendRowChanges = useCallback((editable: EditableResultInterface, changes: RowChangeInterface[], options: RowChangesOptionsType, dryRun: boolean) => {
-    setSubmitting(true);
-    pendingSubmit.current = {editable, changes, options};
-    RecordManager.getInstance().applyRowChanges(props.connection, {
-      tabId: props.tabId,
-      database: props.database,
-      table: editable.table,
-      changes,
-      dryRun,
-      ignoreForeignKeys: options.ignoreForeignKeys,
-    });
-  }, [props.connection, props.database, props.tabId]);
-
-  const onPreviewChanges = useCallback((editable: EditableResultInterface, changes: RowChangeInterface[], options: RowChangesOptionsType) => {
-    sendRowChanges(editable, changes, options, true);
-  }, [sendRowChanges]);
-
-  /** with confirmation required, sql is shown first and executed after confirm */
-  const onSubmitChanges = useCallback((editable: EditableResultInterface, changes: RowChangeInterface[], options: RowChangesOptionsType) => {
-    sendRowChanges(editable, changes, options, !!props.connection.changeConfirmationRequired);
-  }, [sendRowChanges, props.connection]);
-
-  const executePreviewedChanges = useCallback(() => {
-    if (pendingSubmit.current) {
-      sendRowChanges(pendingSubmit.current.editable, pendingSubmit.current.changes, pendingSubmit.current.options, false);
-    }
-  }, [sendRowChanges]);
+  const {submitting, onPreviewChanges, onSubmitChanges, previewElement} = useRowChanges(props.connection, props.database, props.tabId, recordsRef, () => {
+    keepScrollOnReload.current = true;
+    EventBus.emit<string>(new QueryRefreshWasRequested(props.tabId));
+  });
 
   /** quick filter from cell - condition is added to WHERE of query */
   const onQuickFilter = useCallback((column: ColumnInterface, value: CellValueType, operator: QuickFilterOperatorType) => {
@@ -360,27 +302,7 @@ export default (props: GridViewPropsInterface) => {
         columnWidthsKey={`${props.connection.id}/${props.table.dataBaseName}.${props.table.tableName}`}
         submitting={submitting}
       />
-      {sqlPreview && (
-        <Popup
-          openOnMount
-          label={props.connection.changeConfirmationRequired ? 'Confirm changes' : 'SQL preview'}
-          onClickOk={() => setSqlPreview(null)}
-          onClose={() => setSqlPreview(null)}
-          buttons={[
-            <Button
-              key="execute"
-              size="small"
-              colorVariant="success"
-              label="Execute"
-              loading={submitting}
-              onClick={executePreviewedChanges}
-            />,
-            <Button key="close" size="small" label="Close" onClick={() => setSqlPreview(null)} />,
-          ]}
-        >
-          <pre className="cmp-sql-preview">{sqlPreview.statements.map((statement) => `${statement};`).join('\n')}</pre>
-        </Popup>
-      )}
+      {previewElement}
     </div>
   );
 }

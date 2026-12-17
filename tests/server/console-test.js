@@ -50,7 +50,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check('insert result', insert.kind === 'ok' && insert.affectedRows === 3, JSON.stringify(insert));
     check('update result', update.kind === 'ok' && update.affectedRows === 2 && update.changedRows === 2, JSON.stringify(update));
     check('rows result', r.finished[8].result.kind === 'rows' && r.rowsOf(8).map((x) => x.a).join() === '2,3,3', JSON.stringify(r.rowsOf(8)));
-    check('console results read only', r.columnsOf(8)?.editable === null && /console/.test(r.columnsOf(8)?.readOnlyReason), JSON.stringify(r.columnsOf(8)?.readOnlyReason));
+    check('result of temporary table read only', r.columnsOf(8)?.editable === null && /temporary/.test(r.columnsOf(8)?.readOnlyReason), JSON.stringify(r.columnsOf(8)?.readOnlyReason));
+
+    // --- editable results: one table with its primary key
+    r = await execute(['USE shop', 'SELECT name, id AS temp FROM edit_test', 'SELECT name FROM edit_test', 'SELECT * FROM edit_nopk',
+      'SELECT o.id, c.id FROM orders o JOIN customers c ON c.id = o.customer_id LIMIT 1', 'SELECT id, COUNT(*) FROM edit_test GROUP BY id', 'SELECT id, UPPER(name) AS u FROM edit_test']);
+    check('result with primary key is editable', JSON.stringify(r.columnsOf(1)?.editable) === JSON.stringify({table: {databaseName: 'shop', name: 'edit_test'}, primaryKey: ['temp']}), JSON.stringify(r.columnsOf(1)?.editable));
+    const reasons = [2, 3, 4, 5].map((i) => r.columnsOf(i)?.editable === null && r.columnsOf(i).readOnlyReason);
+    check('other results are read only with reason', /primary key column/.test(reasons[0]) && /no primary key/.test(reasons[1]) && /JOIN/.test(reasons[2]) && /Grouped/.test(reasons[3]), JSON.stringify(reasons));
+    check('expression is not editable', !!r.columnsOf(6)?.editable && r.columnsOf(6).columns.map((c) => !!c.editable).pop() === false);
+    // table hidden by temporary one
+    r = await execute(['USE shop', 'CREATE TEMPORARY TABLE edit_test (id INT PRIMARY KEY, name VARCHAR(10))', "INSERT INTO edit_test VALUES (1, 'tmp')", 'SELECT * FROM edit_test']);
+    check('temporary table hiding other one is not editable', r.columnsOf(3)?.editable === null && r.rowsOf(3)[0]?.name === 'tmp', JSON.stringify(r.columnsOf(3)?.readOnlyReason));
     check('durations', r.finished.every((f) => typeof f.durationMs === 'number'));
 
     // --- max rows

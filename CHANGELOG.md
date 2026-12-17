@@ -3,6 +3,23 @@
 All notable changes of Flase are documented here. Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/). A `v*` tag publishes the Docker image of the version.
 
+## [0.14.0] - 2026-12-16
+
+### Added
+- **SQL console from table tab** - button in toolbar of table opens SQL console in new tab with the current query of the
+  table (with its filter, sort and page), ready to edit and run
+- **Editing of results in SQL console** - rows of SELECT from one table with its primary key can be changed and deleted as
+  in data grid (inline edit, value editor, Delete, SQL preview, Ctrl + S, "Confirm every change"). Results of JOIN, GROUP BY,
+  UNION..., of tables without primary key and of scripts with temporary tables stay read only - reason is in footer.
+  Changes which were not submitted survive switching of results and are discarded by next run only after confirmation
+- **Version next to logo** - Docker image built from `v*` tag shows its version after "database manager"
+  (`docker build --build-arg FLASE_VERSION=1.2.3` for own build); development and builds without version show no version
+
+### Fixed
+- **SQL console ignored "Confirm every change" of connection** - UPDATE, DELETE, INSERT, DDL and other statements changing
+  the database were executed at once (only UPDATE / DELETE without WHERE asked); their SQL is shown and executed after
+  confirmation now. Connections without this option work as before
+
 ## [0.13.2] - 2026-12-10
 
 ### Fixed

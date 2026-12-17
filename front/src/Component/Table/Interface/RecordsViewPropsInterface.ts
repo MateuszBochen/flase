@@ -31,6 +31,10 @@ interface RecordsViewPropsInterface {
   onPreviewChanges?: (editable: EditableResultInterface, changes: RowChangeInterface[], options: RowChangesOptionsType) => void;
   onSubmitChanges?: (editable: EditableResultInterface, changes: RowChangeInterface[], options: RowChangesOptionsType) => void;
   submitting?: boolean;
+  /** rows can be only changed and deleted - query is not run again to load inserted rows (SQL console) */
+  withoutInsert?: boolean;
+  /** count of not submitted changes */
+  onPendingCount?: (count: number) => void;
   /** filter rows by value of cell, 'clear' removes filter */
   onQuickFilter?: (column: ColumnInterface, value: CellValueType, operator: QuickFilterOperatorType) => void;
   /** export of all rows of query (not only current page) as file */

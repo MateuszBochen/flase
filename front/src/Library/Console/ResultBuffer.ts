@@ -1,8 +1,9 @@
 import ColumnInterface from '../Table/Interface/ColumnInterface';
+import EditableResultInterface from '../Record/Interface/EditableResultInterface';
 import {SingleRowType} from '../../Component/Table/Interface/RecordsViewPropsInterface';
 
 export type ResultBufferEventType =
-  | {type: 'columns', columns: ColumnInterface[], readOnlyReason?: string}
+  | {type: 'columns', columns: ColumnInterface[], editable: EditableResultInterface | null, readOnlyReason?: string}
   | {type: 'rows', rows: SingleRowType[]}
   | {type: 'finished', rows: number};
 
@@ -12,6 +13,7 @@ export type ResultBufferEventType =
  */
 class ResultBuffer {
   columns: ColumnInterface[] | null = null;
+  editable: EditableResultInterface | null = null;
   readOnlyReason?: string;
   rows: SingleRowType[] = [];
   finished: number | null = null;
@@ -24,6 +26,7 @@ class ResultBuffer {
   push(event: ResultBufferEventType): void {
     if (event.type === 'columns') {
       this.columns = event.columns;
+      this.editable = event.editable;
       this.readOnlyReason = event.readOnlyReason;
     } else if (event.type === 'rows') {
       this.rows.push(...event.rows);

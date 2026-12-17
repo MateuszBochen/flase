@@ -24,6 +24,8 @@ interface QueryPlacePropsInterface {
   onTableOperation: (operation: TableOperationType) => void;
   /** EXPLAIN of current query */
   onExplain: () => void;
+  /** SQL console in new tab with current query */
+  onOpenConsole: () => void;
   /** read only connection - table cannot be renamed, copied, truncated or dropped */
   readOnly?: boolean;
   /** dump / CSV import of the table */
