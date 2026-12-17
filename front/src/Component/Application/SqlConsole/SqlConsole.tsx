@@ -24,7 +24,7 @@ import useDatabaseOperation from '../../DatabaseOperations/useDatabaseOperation'
 import CreateViewPopup from '../../DatabaseOperations/CreateViewPopup';
 import TableInformationWasReceived from '../../../Library/Table/Event/TableInformationWasReceived';
 import {bindParameters, parametersOf} from '../../../Library/Console/SqlParameters';
-import {inspectSql, unsafeChangeOf} from '../../../Library/Console/SqlInspections';
+import {inspectSql, isChange, unsafeChangeOf} from '../../../Library/Console/SqlInspections';
 import ParametersPopup, {ParameterValuesType} from './ParametersPopup';
 import Popup from '../../../UI/Popup/Popup';
 import PromptPopup from '../../../UI/Popup/PromptPopup';
@@ -45,9 +45,10 @@ const MAX_ROWS = 1000;
 /** owner of markers of inspections in editor model */
 const INSPECTIONS = 'flase-inspections';
 
-/** statements waiting for values of :parameters or for confirmation of change of all rows */
+/** statements waiting for values of :parameters or for confirmation of changes */
 type PendingRunType = {kind: 'parameters', statements: string[], names: string[], then: (statements: string[]) => void}
-  | {kind: 'unsafe', statements: string[], unsafe: string[]};
+  | {kind: 'discard', statements: string[], count: number}
+  | {kind: 'confirm', statements: string[], changes: string[], unsafe: number};
 
 /** RAISE NOTICE / WARNING of PostgreSQL statement */
 const noticesOf = (log: StatementLogType): string[] => log.result?.kind === 'ok'
@@ -132,6 +133,14 @@ export default (props: SqlConsolePropsInterface) => {
     }
   }, [runner.resultIndexes]);
 
+  /** not submitted changes of rows of results - result with changes stays mounted when other one is shown */
+  const [pendingCounts, setPendingCounts] = useState<{[resultTabId: string]: number}>({});
+  const onPendingCount = useCallback((resultTabId: string, count: number) => {
+    // key stays after submit - saved values are only in the grid, not in the buffer
+    setPendingCounts((previous) => (count || previous[resultTabId]) ? {...previous, [resultTabId]: count} : previous);
+  }, []);
+  const pendingOf = (index: number): number => pendingCounts[runner.buffer(index).tabId] || 0;
+
   const editorText = (): string => editorRef.current?.getValue() || '';
 
   /** selection, or statement under cursor */
@@ -150,14 +159,16 @@ export default (props: SqlConsolePropsInterface) => {
 
   const execute = (statements: string[]) => {
     setActiveResult('messages');
+    setPendingCounts({});
     runner.run(statements, database, MAX_ROWS);
   };
 
-  /** UPDATE / DELETE without WHERE is executed after confirmation */
+  /** UPDATE / DELETE without WHERE is executed after confirmation, with "Confirm every change" of connection every change is */
   const confirmAndExecute = (statements: string[]) => {
     const unsafe = statements.filter((sql) => unsafeChangeOf(sql, driver.syntax));
-    if (unsafe.length) {
-      setPendingRun({kind: 'unsafe', statements, unsafe});
+    const changes = connection.changeConfirmationRequired ? statements.filter((sql) => isChange(sql, driver.syntax)) : unsafe;
+    if (changes.length) {
+      setPendingRun({kind: 'confirm', statements, changes, unsafe: unsafe.length});
     } else {
       execute(statements);
     }
@@ -176,6 +187,11 @@ export default (props: SqlConsolePropsInterface) => {
   const start = (statements: string[]) => {
     if (!statements.length) {
       toast.error('Nothing to execute');
+      return;
+    }
+    const count = runner.resultIndexes.reduce((sum, index) => sum + pendingOf(index), 0);
+    if (count) {
+      setPendingRun({kind: 'discard', statements, count});
       return;
     }
     withParameters(statements, confirmAndExecute);
@@ -403,12 +419,12 @@ export default (props: SqlConsolePropsInterface) => {
           </button>
           {rowsResults.map((index) => (
             <button key={index} type="button" role="tab" className={activeResult === index ? 'active' : ''} onClick={() => setActiveResult(index)}>
-              Result {index + 1}
+              Result {index + 1}{pendingOf(index) ? ' •' : ''}
             </button>
           ))}
         </div>
         <div className="console-result-content">
-          {activeResult === 'messages' ? (
+          {activeResult === 'messages' && (
             <div className="console-messages">
               {!runner.logs.length && <div className="console-hint">Ctrl+Enter executes selection or statement under cursor, Ctrl+Shift+Enter executes everything.</div>}
               {runner.logs.map((log) => (
@@ -426,14 +442,19 @@ export default (props: SqlConsolePropsInterface) => {
                 </React.Fragment>
               ))}
             </div>
-          ) : (
-            <ConsoleResult
-              key={activeResult}
-              buffer={runner.buffer(activeResult)}
-              connection={props.connection}
-              name={`result-${activeResult + 1}`}
-            />
           )}
+          {rowsResults
+            .filter((index) => index === activeResult || pendingCounts[runner.buffer(index).tabId] !== undefined)
+            .map((index) => (
+              <div key={runner.buffer(index).tabId} className="console-result" style={{display: index === activeResult ? undefined : 'none'}}>
+                <ConsoleResult
+                  buffer={runner.buffer(index)}
+                  connection={props.connection}
+                  name={`result-${index + 1}`}
+                  onPendingCount={onPendingCount}
+                />
+              </div>
+            ))}
         </div>
       </div>
       {viewSelect !== null && database && (
@@ -465,10 +486,26 @@ export default (props: SqlConsolePropsInterface) => {
       {explainQuery !== null && (
         <ExplainPopup connection={props.connection} database={database} query={explainQuery} tabId={props.tabId || 'console'} onClose={() => setExplainQuery(null)} />
       )}
-      {pendingRun?.kind === 'unsafe' && (
+      {pendingRun?.kind === 'discard' && (
         <Popup
           openOnMount
-          label="Change all rows?"
+          label="Discard changes of rows?"
+          onClickOk={() => setPendingRun(null)}
+          onClose={() => setPendingRun(null)}
+          buttons={[
+            <Button key="run" size="small" colorVariant="danger" label="Hold to discard and run" onClick={() => { setPendingRun(null); withParameters(pendingRun.statements, confirmAndExecute); }} />,
+            <Button key="cancel" size="small" label="Cancel" onClick={() => setPendingRun(null)} />,
+          ]}
+        >
+          <div className="console-unsafe">
+            <p>{pendingRun.count} change(s) of rows in results were not submitted - they are lost when statements run again.</p>
+          </div>
+        </Popup>
+      )}
+      {pendingRun?.kind === 'confirm' && (
+        <Popup
+          openOnMount
+          label={pendingRun.unsafe ? 'Change all rows?' : 'Confirm changes'}
           onClickOk={() => setPendingRun(null)}
           onClose={() => setPendingRun(null)}
           buttons={[
@@ -477,8 +514,9 @@ export default (props: SqlConsolePropsInterface) => {
           ]}
         >
           <div className="console-unsafe">
-            <p>{pendingRun.unsafe.length === 1 ? 'Statement has' : `${pendingRun.unsafe.length} statements have`} no WHERE - every row of the table is changed.</p>
-            {pendingRun.unsafe.map((sql, index) => <pre key={index} className="cmp-sql-preview">{sql}</pre>)}
+            {pendingRun.unsafe > 0 && <p>{pendingRun.unsafe === 1 ? 'Statement has' : `${pendingRun.unsafe} statements have`} no WHERE - every row of the table is changed.</p>}
+            {pendingRun.changes.length > pendingRun.unsafe && <p>{pendingRun.changes.length === 1 ? 'This statement changes' : `These ${pendingRun.changes.length} statements change`} the database:</p>}
+            {pendingRun.changes.map((sql, index) => <pre key={index} className="cmp-sql-preview">{sql}</pre>)}
           </div>
         </Popup>
       )}

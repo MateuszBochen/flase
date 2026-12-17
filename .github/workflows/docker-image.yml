@@ -79,6 +79,7 @@ jobs:
           file: docker/production/Dockerfile
           load: true
           tags: flase:ci
+          build-args: FLASE_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.version || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -102,6 +103,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
+          build-args: FLASE_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.version || '' }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
 

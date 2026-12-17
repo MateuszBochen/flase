@@ -22,7 +22,8 @@ import and export dumps, draw ER diagrams and manage users - all from one self-h
 ## Why Flase
 
 - **Made for daily work** - virtualized data grid with thousands of cells, inline editing, multi selection, keyboard shortcuts.
-- **Safe for production** - read only connections enforced by the server, colored connections, SQL preview of every change.
+- **Safe for production** - read only connections enforced by the server, colored connections, SQL preview and optional
+  confirmation of every change, also in SQL console.
 - **Works where your database is** - deploy one container next to the database; connections can be predefined
   by administrator, so the database is reachable only from the Flase server.
 - **One tool for MySQL, MariaDB and PostgreSQL** - the same UI for all of them and for compatible engines
@@ -66,12 +67,14 @@ import and export dumps, draw ER diagrams and manage users - all from one self-h
 
 ### SQL console
 - Many statements in one run, results in tabs, messages with timing and affected rows
+- **Edit and delete rows of results** - SELECT from one table with its primary key, the same SQL preview and confirmation as in data grid
 - Run statement under cursor (Ctrl + Enter) or everything (Ctrl + Shift + Enter)
 - Query history and saved queries, cancel of running query (KILL QUERY / pg_cancel_backend)
 - SQL completion of tables, columns and keywords (Monaco editor)
 - **Execution plan as tree** - cost, rows and share of every step, full scans marked; **Analyze** shows actual rows and time
 - **Parameters** `:name` - values are asked before execution
-- **Inspections** - UPDATE / DELETE without WHERE is underlined and needs confirmation, unknown tables and columns are underlined
+- **Inspections** - UPDATE / DELETE without WHERE is underlined and needs confirmation (every change
+  with **Confirm every change** of connection), unknown tables and columns are underlined
 
 ![SQL console of Flase](docs/screenshot-sql-console.png)
 

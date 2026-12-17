@@ -61,7 +61,7 @@ const useStatementRunner = (
       if (tabId !== runTabId.current) {
         const index = Number(tabId.substring(runTabId.current.length + 1));
         if (message.message === MessageType.SINGLE_SELECT_COLUMN) {
-          bufferOf(index).push({type: 'columns', columns: message.payload.columns, readOnlyReason: message.payload.readOnlyReason});
+          bufferOf(index).push({type: 'columns', columns: message.payload.columns, editable: message.payload.editable || null, readOnlyReason: message.payload.readOnlyReason});
           setResultIndexes((previous) => previous.includes(index) ? previous : [...previous, index]);
         } else if (message.message === MessageType.SELECT_RECORDS) {
           bufferOf(index).push({type: 'rows', rows: message.payload.rows});

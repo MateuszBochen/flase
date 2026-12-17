@@ -121,6 +121,8 @@ export default forwardRef<RecordsViewRefInterface|null, RecordsViewPropsInterfac
   useEffect(() => {
     if (!pendingCount) setIgnoreForeignKeys(false);
   }, [pendingCount]);
+  const {onPendingCount} = props;
+  useEffect(() => onPendingCount?.(pendingCount), [pendingCount, onPendingCount]);
   const rowChangesOptions = {ignoreForeignKeys: hasDeletes && ignoreForeignKeys};
   // read in reset, which can run before re-render after clearEditing
   const pendingCountRef = useRef<number>(0);
@@ -639,8 +641,8 @@ export default forwardRef<RecordsViewRefInterface|null, RecordsViewPropsInterfac
         {label: 'Set NULL', disabled: !cellEditable || !column?.nullable, onClick: () => onCommitEdit(rowIndex, column!, null)},
         'separator',
         {label: 'Edit row…', onClick: () => onEditRow(rowIndex)},
-        {label: 'Clone row…', onClick: () => onCloneRow(rowIndex)},
       );
+      if (!props.withoutInsert) items.push({label: 'Clone row…', onClick: () => onCloneRow(rowIndex)});
     }
 
     // right click on one of more selected rows - action for all of them
@@ -667,14 +669,14 @@ export default forwardRef<RecordsViewRefInterface|null, RecordsViewPropsInterfac
       });
     }
 
-    if (items.length) {
-      items.push('separator');
+    if (!props.withoutInsert) {
+      if (items.length) items.push('separator');
+      items.push({label: 'Add row…', onClick: onAddRow});
     }
-    items.push({label: 'Add row…', onClick: onAddRow});
 
     if (pendingCount) {
+      if (items.length) items.push('separator');
       items.push(
-        'separator',
         {label: 'Preview SQL', hint: `${pendingCount}`, disabled: props.submitting, onClick: onPreview},
         {label: 'Submit changes', hint: `${pendingCount}`, disabled: props.submitting, onClick: onSubmit},
         {label: 'Revert all changes', danger: true, disabled: props.submitting, onClick: clearEditing},

@@ -1,5 +1,5 @@
 # Production image of Flase: built application served by Flase server, one port (3001).
-#   docker build -f docker/production/Dockerfile -t flase .
+#   docker build -f docker/production/Dockerfile -t flase .   (--build-arg FLASE_VERSION=1.2.3 shows version)
 #   docker run -p 3001:3001 flase
 # Configuration: JWT_SECRET (random when missing), FLASE_CONNECTIONS, FLASE_ALLOW_CUSTOM_CONNECTIONS, FLASE_CERT_DIR, FLASE_SSH_KEY_DIR,
 # IDLE_CONNECTION_RELEASE_SECONDS, JWT_TOKEN_EXPIRE, PORT
@@ -13,6 +13,9 @@ WORKDIR /build/front
 COPY front/package.json front/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY front/ ./
+# version shown in application next to logo, workflow passes it from git tag (v1.2.3 -> 1.2.3)
+ARG FLASE_VERSION=
+ENV REACT_APP_VERSION=${FLASE_VERSION}
 # warnings of ESLint must not fail the build (CRA treats them as errors when CI=true)
 ENV CI=false GENERATE_SOURCEMAP=false
 RUN npm run build

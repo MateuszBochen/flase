@@ -67,6 +67,38 @@ export const unsafeChangeOf = (sql: string, syntax: SqlSyntaxInterface): SqlToke
   return main.token;
 };
 
+/** statements which only read or control the session - every other statement is a change */
+const READING = new Set([
+  'SELECT', 'WITH', 'VALUES', 'TABLE', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'ANALYZE', 'HELP', 'USE', 'SET', 'RESET',
+  'BEGIN', 'START', 'COMMIT', 'ROLLBACK', 'END', 'ABORT', 'SAVEPOINT', 'RELEASE', 'DECLARE', 'FETCH', 'CLOSE',
+]);
+
+/**
+ * statement changes data, structure or settings of server - it is confirmed on connection with "Confirm every change".
+ * Unknown statements are changes; function called by SELECT is not recognized.
+ */
+export const isChange = (sql: string, syntax: SqlSyntaxInterface): boolean => {
+  // content of executable comment is not in tokens
+  if (syntax.executableComments && /\/\*M?!/.test(sql)) return true;
+  const tokens = tokenizeSql(sql, syntax);
+  const first = tokens.findIndex((token) => token.value !== '(');
+  const keyword = upper(tokens[first]);
+  if (!READING.has(keyword)) return true;
+  if (keyword === 'SET') return /^(GLOBAL|PERSIST|PERSIST_ONLY|PASSWORD)$/.test(upper(tokens[first + 1])) || tokens.some((token, index) => token.value === '@'
+    && tokens[index - 1]?.value === '@' && /^(GLOBAL|PERSIST|PERSIST_ONLY)$/.test(upper(tokens[index + 1])));
+  // plan only - the statement is executed with ANALYZE
+  if (/^(EXPLAIN|DESCRIBE|DESC)$/.test(keyword) && !tokens.some((token) => upper(token) === 'ANALYZE')) return false;
+  return tokens.some((token, index) => {
+    const previous = tokens[index - 1];
+    const next = tokens[index + 1];
+    if (previous?.value === '.') return false;
+    // SELECT INTO table (PostgreSQL), INTO OUTFILE (MySQL) - not INTO @variable
+    if (upper(token) === 'INTO') return next?.value !== '@';
+    // WITH x AS (DELETE ...), EXPLAIN ANALYZE DELETE - not FOR UPDATE and function INSERT()
+    return /^(INSERT|UPDATE|DELETE|MERGE)$/.test(upper(token)) && next?.value !== '(' && !/^(FOR|KEY|AS)$/.test(upper(previous));
+  });
+};
+
 export type TableReferenceType = {database: string | null, name: string, quoted: boolean, start: number, end: number, alias: string | null};
 
 /**

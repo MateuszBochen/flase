@@ -14,6 +14,7 @@ import TableOperations, {TableOperationsRefInterface, TableOperationType} from '
 import {StructureChangeType} from '../../../Library/Table/Interface/StructureChangeInterface';
 import QueryRefreshWasRequested from './Event/QueryRefreshWasRequested';
 import openTableTab from './openTableTab';
+import openConsole from '../../DatabaseOperations/openConsole';
 import ExplainPopup from './UI/ExplainPopup';
 import NewTabComponentWasSelected from '../../ApplicationRenderer/Event/NewTabComponentWasSelected';
 import TransferTab, {TransferTabPropsInterface} from '../Transfer/TransferTab';
@@ -91,6 +92,10 @@ const TableRecords = (props: TableRecordsPropsInterface) => {
         tableOperationsDisabled={!!gone}
         readOnly={!!connection.readOnly}
         onExplain={() => queryRef.current && setExplainQuery(queryRef.current.query)}
+        onOpenConsole={() => queryRef.current && openConsole(props.connection, table.databaseName, {
+          sql: `${queryRef.current.query.trim().replace(/;$/, '')};`,
+          tabName: `${table.databaseName}.${table.name}`,
+        })}
         onFindReplace={() => setFindReplace(true)}
         onTransfer={() => EventBus.emit(new NewTabComponentWasSelected<TransferTabPropsInterface>({
           component: TransferTab,

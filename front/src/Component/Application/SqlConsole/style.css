@@ -115,6 +115,10 @@
   min-height: 0;
 }
 
+.cmp-sql-console .console-result {
+  height: 100%;
+}
+
 
 
 .cmp-sql-console .console-messages {

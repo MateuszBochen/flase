@@ -142,6 +142,61 @@ const check = (name, ok, info = '') => {
   check('UPDATE cannot be analyzed', await page.getByLabel(/Analyze/).isDisabled());
   await page.getByRole('button', {name: 'Close'}).click();
 
+  // --- console opened from table tab - with current query of the table
+  await page.getByText('customers', {exact: true}).first().dispatchEvent('mousedown');
+  const tableTab = page.locator('.table-records-root:visible');
+  await tableTab.locator('.data-table-row').first().waitFor();
+  await page.waitForTimeout(500);
+  await tableTab.locator('button[title="Open query in SQL console"]').dispatchEvent('mousedown');
+  await consoleTab().waitFor();
+  await page.waitForTimeout(1500);
+  const opened = await page.evaluate(() => window.monaco.editor.getEditors()
+    .find((item) => item.getContainerDomNode().closest('.cmp-sql-console') && item.getContainerDomNode().offsetParent)?.getValue());
+  check('console of table has its SELECT', /^SELECT \* FROM .?customers.? .*LIMIT.*[^;];$/.test(opened || ''), opened);
+  check('SELECT is not executed by itself', (await logs()).length === 0);
+  await page.screenshot({path: `${OUT}/tools-table-console-${engine}.png`});
+  await consoleTab().locator('button', {hasText: /^\s*Run/}).first().click();
+  await page.waitForTimeout(500);
+  await waitIdle();
+  check('SELECT of table runs in console', await consoleTab().locator('.data-table-row').count() > 0);
+
+  // --- "Confirm every change" of connection
+  await page.evaluate((id) => {
+    const connections = JSON.parse(localStorage.getItem('connections')).map((item) => ({...item, changeConfirmationRequired: true}));
+    localStorage.setItem('connections', JSON.stringify(connections));
+    const established = JSON.parse(localStorage.getItem('established_connections'));
+    established[id].connection.changeConfirmationRequired = true;
+    localStorage.setItem('established_connections', JSON.stringify(established));
+  }, connection.id);
+  await page.reload();
+  await consoleTab().waitFor();
+  await page.waitForTimeout(2000);
+  const question = page.locator('.console-unsafe');
+  const runAll = async (sql) => { await setConsoleText(sql); await page.keyboard.press('Control+Shift+Enter'); await page.waitForTimeout(500); };
+  for (const sql of ["UPDATE customers SET city = 'x' WHERE id = 0", 'DELETE FROM customers WHERE id = 0', 'CREATE TABLE confirm_test (id INT)',
+    'WITH x AS (SELECT 1) DELETE FROM customers WHERE id = 0', 'EXPLAIN ANALYZE DELETE FROM customers WHERE id = 0']) {
+    await runAll(`SELECT 1;\n${sql};`);
+    const shown = await question.locator('pre').allInnerTexts();
+    check(`confirmation: ${sql}`, shown.length === 1 && shown[0] === sql && (await logs()).length === 0, JSON.stringify(shown));
+    if (sql.startsWith('UPDATE')) await page.screenshot({path: `${OUT}/tools-confirm-${engine}.png`});
+    if (shown.length) await page.getByRole('button', {name: 'Cancel'}).click();
+    await page.waitForTimeout(200);
+  }
+  check('cancelled changes are not executed', (await logs()).length === 0);
+  await runAll("UPDATE customers SET city = 'x' WHERE id = 0;");
+  const hold = await page.getByRole('button', {name: 'Hold to execute'}).boundingBox();
+  await page.mouse.move(hold.x + hold.width / 2, hold.y + hold.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(2500);
+  await page.mouse.up();
+  await waitIdle();
+  check('confirmed change is executed', (await logs())[0]?.includes('0 row(s) affected'), JSON.stringify(await logs()));
+  await runAll("SELECT id, 'DELETE FROM x' AS t FROM customers WHERE id = 1 FOR UPDATE;\nEXPLAIN DELETE FROM customers WHERE id = 0;\n-- update\nSELECT 2;");
+  const asked = await question.count();
+  await waitIdle();
+  await consoleTab().getByRole('tab', {name: /^Messages/}).click();
+  check('reading statements run without question', asked === 0 && (await logs()).length === 3 && (await logs()).every((log) => log.startsWith('✓')), JSON.stringify(await logs()));
+
   check('no page errors', errors.length === 0, errors.join(' | '));
   await browser.close();
   console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
