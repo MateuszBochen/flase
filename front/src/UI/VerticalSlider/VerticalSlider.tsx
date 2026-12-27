@@ -4,6 +4,7 @@ import SlideItemInterface from './Interface/SlideItemInterface';
 import VerticalSlideItem from './VerticalSlideItem';
 import './style.css';
 import Box from '../Box/Box';
+import WindowStorage from '../../Library/Storage/WindowStorage';
 
 const itemId = (item: {id?: string, label: string}) => item.id ?? item.label;
 
@@ -17,7 +18,7 @@ const FOLD_TITLE_NAMES = 30;
 const loadOpen = (storageKey?: string): Set<string> => {
   if (!storageKey) return new Set();
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    const stored = JSON.parse(WindowStorage.get(storageKey) || '[]');
     return new Set(Array.isArray(stored) ? stored : []);
   } catch (e) {
     return new Set();
@@ -27,7 +28,7 @@ const loadOpen = (storageKey?: string): Set<string> => {
 const saveOpen = (storageKey: string | undefined, open: Set<string>) => {
   if (!storageKey) return;
   try {
-    localStorage.setItem(storageKey, JSON.stringify(Array.from(open)));
+    WindowStorage.set(storageKey, JSON.stringify(Array.from(open)));
   } catch (e) {
     // not remembered (storage blocked)
   }

@@ -4,8 +4,7 @@ class JwtExpiration {
   /** expiration and issue time in ms, null for token which cannot be read */
   static read(token: string): {issuedAt: number, expiresAt: number} | null {
     try {
-      const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      const payload = JSON.parse(atob(base64));
+      const payload = JwtExpiration.payload(token);
       if (typeof payload.exp !== 'number' || typeof payload.iat !== 'number') {
         return null;
       }
@@ -13,6 +12,19 @@ class JwtExpiration {
     } catch (e) {
       return null;
     }
+  }
+
+  /** session on server - stays the same when token is refreshed */
+  static sessionId(token: string): string | null {
+    try {
+      return JwtExpiration.payload(token).sessionId || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  private static payload(token: string): any {
+    return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
   }
 
   /**

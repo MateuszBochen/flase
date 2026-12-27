@@ -141,20 +141,9 @@ export default forwardRef<DataGridRefInterface|null, DataGridPropsInterface>((pr
         return prevState;
       }
 
-      const newState = Math.ceil(prevState + (event.deltaY / 10));
-      if (newState <= 0) {
-        return 0
-      }
-      if (rowsCount < newState) {
-        return prevState;
-      }
-
-      const leftToShow = rowsCount - prevState;
-      if (leftToShow * rowHeight < sizeTableContent.height && newState > prevState) {
-        return prevState;
-      }
-
-      return newState;
+      // last screen of rows at most - a big step (fast wheel, touchpad) must not go past the end and show no rows
+      const lastTop = Math.max(0, rowsCount - Math.floor(sizeTableContent.height / rowHeight));
+      return Math.min(lastTop, Math.max(0, Math.ceil(prevState + (event.deltaY / 10))));
     });
   }, [rowsCount, sizeTableContent]);
 

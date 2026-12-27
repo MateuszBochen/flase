@@ -36,6 +36,7 @@ const execute = async (token, username, connection, statements) => {
     await page.goto('http://localhost:3000');
     await page.evaluate((items) => {
       localStorage.clear();
+      sessionStorage.clear();
       Object.entries(items).forEach(([key, value]) => localStorage.setItem(key, value));
     }, items);
     await page.reload();

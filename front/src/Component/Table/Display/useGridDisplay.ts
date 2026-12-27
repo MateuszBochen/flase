@@ -19,8 +19,10 @@ import {ContextMenuItem} from '../../../UI/ContextMenu/ContextMenu';
 import {SingleRowType} from '../Interface/RecordsViewPropsInterface';
 import {GridDisplayActionsInterface, GridDisplayInterface} from './GridDisplay';
 
-/** labels are loaded for this many different values of one column */
-const MAX_LABEL_VALUES = 500;
+/** labels are loaded for this many different values of one column (SQL console shows thousands of rows) */
+const MAX_LABEL_VALUES = 10000;
+/** values of one query of labels - IN list stays short */
+const LABEL_CHUNK = 500;
 let requestCounter = 0;
 
 /** rows of one SELECT sent outside of grid */
@@ -130,11 +132,19 @@ const useGridDisplay = (
         .forEach((value) => unique.size < MAX_LABEL_VALUES && unique.set(valueKey(value), isBinaryValue(value) ? value : String(value)));
       const values = Array.from(unique.values());
       if (!values.length) return;
-      const query = `SELECT ${sql.identifier(reference.columnName)} AS ${sql.identifier('k')}, ${sql.identifier(display)} AS ${sql.identifier('v')} `
-        + `FROM ${sql.table(reference.table.databaseName, reference.table.name)} WHERE ${sql.identifier(reference.columnName)} IN (${values.map((value) => sql.value(value)).join(', ')})`;
+      const labelsOfColumn: {[key: string]: string} = {};
       try {
-        const rows = await selectRows(connection, query, reference.table.databaseName);
-        next[column.key] = Object.fromEntries(rows.map((row) => [valueKey(row.k), row.v === null || row.v === undefined ? 'NULL' : typeof row.v === 'object' ? JSON.stringify(row.v) : String(row.v)]));
+        // one after another - thousands of values do not open many queries at once
+        for (let start = 0; start < values.length && active; start += LABEL_CHUNK) {
+          const chunk = values.slice(start, start + LABEL_CHUNK);
+          const query = `SELECT ${sql.identifier(reference.columnName)} AS ${sql.identifier('k')}, ${sql.identifier(display)} AS ${sql.identifier('v')} `
+            + `FROM ${sql.table(reference.table.databaseName, reference.table.name)} WHERE ${sql.identifier(reference.columnName)} IN (${chunk.map((value) => sql.value(value)).join(', ')})`;
+          const rows = await selectRows(connection, query, reference.table.databaseName);
+          rows.forEach((row) => {
+            labelsOfColumn[valueKey(row.k)] = row.v === null || row.v === undefined ? 'NULL' : typeof row.v === 'object' ? JSON.stringify(row.v) : String(row.v);
+          });
+        }
+        next[column.key] = labelsOfColumn;
       } catch (e) {
         // missing privileges or removed column - only key is shown
       }
