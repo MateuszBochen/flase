@@ -3,6 +3,22 @@
 All notable changes of Flase are documented here. Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/). A `v*` tag publishes the Docker image of the version.
 
+## [0.14.1] - 2026-12-23
+
+### Fixed
+- **Flase open in more browser tabs** - every browser tab keeps its own open tabs, texts of SQL console and open servers
+  and databases of sidebar; after reload it showed those of the browser tab used last. A new browser tab starts with the
+  last used state. Logins of one browser tab are no longer lost when another one refreshes its session or logs out
+- **List of connections in more browser tabs** - change of a connection in one browser tab removed connections added in
+  another one meanwhile; added, changed and deleted connections show in all open browser tabs at once now
+- **Tabs after expired session** - tabs of a connection which is not logged in stay open after reload of page and load
+  their data after login; they were closed
+- **Labels of referenced rows in long results** - values of foreign keys (e.g. e-mail of user next to `id_user`) were
+  loaded only for the first 500 different values, so rows further in a result of SQL console showed only the key; they are
+  loaded for up to 10,000 values now, in queries of 500
+- **Empty grid after fast scrolling** - a big wheel or touchpad step at the end of a long result scrolled past the last
+  row and the grid showed no rows; it stops at the last rows now
+
 ## [0.14.0] - 2026-12-16
 
 ### Added

@@ -95,11 +95,20 @@ const check = (name, ok, info = '') => {
   await page.waitForTimeout(2500);
   check('closed tab is not restored', !(await tabLabels()).includes('shop/orders') && (await tabLabels()).includes('shop/customers'), JSON.stringify(await tabLabels()));
 
-  // --- tabs of connection which is not logged in are not restored
+  // --- tabs of connection which is not logged in stay and tell it, tabs of deleted connection are not restored
   await page.evaluate(() => localStorage.setItem('established_connections', '{}'));
   await page.reload();
   await page.waitForTimeout(2000);
-  check('tabs of not connected connection are not restored', !(await tabLabels()).some((label) => label.startsWith('shop/') || label.startsWith('Console')),
+  check('tabs of not connected connection stay', (await tabLabels()).includes('shop/customers') && (await tabLabels()).includes('Console: shop'),
+    JSON.stringify(await tabLabels()));
+  await openTab('shop/customers');
+  await page.waitForTimeout(1000);
+  check('tab of not connected connection tells to log in', /Not connected to Restore test/.test(await page.locator('.table-records-root:visible').innerText()));
+
+  await page.evaluate(() => localStorage.setItem('connections', '[]'));
+  await page.reload();
+  await page.waitForTimeout(2000);
+  check('tabs of deleted connection are not restored', !(await tabLabels()).some((label) => label.startsWith('shop/') || label.startsWith('Console')),
     JSON.stringify(await tabLabels()));
 
   check('no page errors', errors.length === 0, errors.join(' | ').slice(0, 500));

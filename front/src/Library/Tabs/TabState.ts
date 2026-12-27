@@ -1,3 +1,5 @@
+import WindowStorage from '../Storage/WindowStorage';
+
 /**
  * state of tab content remembered in browser (e.g. current query of table, unsaved text of console),
  * keyed by id of tab - tabs keep their id after reload of page
@@ -11,7 +13,7 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 const load = (): StatesType => {
   if (states === null) {
     try {
-      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      const stored = JSON.parse(WindowStorage.get(STORAGE_KEY) || '{}');
       states = stored && typeof stored === 'object' ? stored : {};
     } catch (e) {
       states = {};
@@ -26,7 +28,7 @@ const save = () => {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(load()));
+      WindowStorage.set(STORAGE_KEY, JSON.stringify(load()));
     } catch (e) {
       // storage not available or full - state is not remembered
     }

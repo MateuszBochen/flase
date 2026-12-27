@@ -5,6 +5,7 @@ import TabInterface from './Interface/TabInterface';
 import ConnectionSettings from '../../Library/Connection/ConnectionSettings';
 import ConnectionDataInterface from '../../Library/Connection/Interface/ConnectionDataInterface';
 import TabState from '../../Library/Tabs/TabState';
+import WindowStorage from '../../Library/Storage/WindowStorage';
 import WhatsNew from '../Application/WhatsNew/WhatsNew';
 import NewDatabaseConnection from '../Application/NewDatabaseConnection/NewDatabaseConnection';
 import TestApp from '../Application/TestApp/TestApp';
@@ -22,8 +23,9 @@ import QueryBuilder from '../Application/QueryBuilder/QueryBuilder';
 import SchemaCompare from '../Application/SchemaCompare/SchemaCompare';
 
 /**
- * Open tabs are remembered in browser and opened again after reload of page.
- * Props are stored as JSON, connection by its id - tab of deleted or not connected connection is not restored.
+ * Open tabs are remembered in browser (every browser tab has its own) and opened again after reload of page.
+ * Props are stored as JSON, connection by its id - tab of deleted connection is not restored, tab of connection
+ * which is not logged in waits for login.
  */
 const STORAGE_KEY = 'open-tabs';
 
@@ -53,10 +55,15 @@ const TAB_TYPES: {type: string, component: FC<any>, connection?: boolean, valid?
   {type: 'schema-compare', component: SchemaCompare, connection: true, valid: (props) => isName(props.database)},
 ];
 
-type StoredTabType = {id: string, type: string, tabName: string, props: {[key: string]: any} | null, connectionId?: string};
+type StoredConnectionType = {
+  connectionId?: string,
+  /** only connection which is not among saved ones when page starts - defined on server or database of PostgreSQL server */
+  connection?: ConnectionDataInterface,
+};
+type StoredTabType = {id: string, type: string, tabName: string, props: {[key: string]: any} | null} & StoredConnectionType;
 type StoredType = {tabs: StoredTabType[], currentTab: number};
 
-const serializeProps = (props: any): {props: {[key: string]: any} | null, connectionId?: string} => {
+const serializeProps = (props: any): {props: {[key: string]: any} | null} & StoredConnectionType => {
   if (!props || typeof props !== 'object') {
     return {props: null};
   }
@@ -68,18 +75,23 @@ const serializeProps = (props: any): {props: {[key: string]: any} | null, connec
   } else if (table !== undefined) {
     stored.table = table;
   }
-  return {props: stored, connectionId: connection?.id};
+  return {props: stored, connectionId: connection?.id, ...(connection?.predefined || connection?.parentId ? {connection} : {})};
 };
 
-/** connection of tab: saved one, or (connection defined on server, loaded later) the one stored with login */
-const connectionOf = (id: string): ConnectionDataInterface | null => {
+/**
+ * connection of tab: saved one, or (connection defined on server, loaded later) the one stored with login or with tab;
+ * not logged in one is returned too - its tab tells to log in and loads then. null - deleted connection
+ */
+const connectionOf = (id: string, stored: any): ConnectionDataInterface | null => {
   const settings = ConnectionSettings.getInstance();
-  const established = settings.getEstablishedConnection()[id];
-  if (!established) {
-    // not connected (logged out, expired before reload) - its tabs would only show errors
+  const known = settings.getConnection(id) || settings.getEstablishedConnection()[id]?.connection;
+  if (known) {
+    return known;
+  }
+  if (!stored || typeof stored !== 'object' || stored.id !== id || typeof stored.dsn !== 'string') {
     return null;
   }
-  return settings.getConnection(id) || established.connection;
+  return stored.predefined || (typeof stored.parentId === 'string' && settings.getConnection(stored.parentId)) ? stored : null;
 };
 
 const TabPersistence = {
@@ -97,7 +109,7 @@ const TabPersistence = {
     const current = context.tabs[context.currentTab];
     const stored: StoredType = {tabs, currentTab: Math.max(0, tabs.findIndex((tab) => tab.id === current?.id))};
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+      WindowStorage.set(STORAGE_KEY, JSON.stringify(stored));
     } catch (e) {
       // not remembered
     }
@@ -108,7 +120,7 @@ const TabPersistence = {
   restore: (): ApplicationRendererContextInterface | null => {
     let stored: StoredType;
     try {
-      stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      stored = JSON.parse(WindowStorage.get(STORAGE_KEY) || 'null');
     } catch (e) {
       return null;
     }
@@ -126,7 +138,7 @@ const TabPersistence = {
       if (known.valid && !known.valid(props)) return;
       if (known.connection && typeof item.connectionId !== 'string') return;
       if (item.connectionId) {
-        const connection = connectionOf(item.connectionId);
+        const connection = connectionOf(item.connectionId, item.connection);
         if (!connection) return;
         props = {...props, connection};
       }

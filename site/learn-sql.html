@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn SQL: how a database works and how to write queries - Flase</title>
+<meta name="description" content="Free SQL tutorial from the basics: tables, keys, SELECT, WHERE, JOIN, GROUP BY, INSERT, UPDATE, DELETE, transactions and indexes - with one example shop database that works in MySQL, MariaDB and PostgreSQL.">
+<link rel="canonical" href="https://flase.dev/learn-sql.html">
+<meta name="robots" content="index, follow">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Flase">
+<meta property="og:title" content="Learn SQL: how a database works and how to write queries">
+<meta property="og:description" content="SQL from the basics to JOIN, GROUP BY, transactions and indexes - one example database for MySQL, MariaDB and PostgreSQL.">
+<meta property="og:url" content="https://flase.dev/learn-sql.html">
+<meta property="og:image" content="https://flase.dev/img/screenshot-sql-console.png">
+<style>
+:root { --bg: #ffffff; --soft: #f5f7fc; --text: #141824; --muted: #5b6475; --border: #e3e7f0; --accent: #3574f0; --accent-2: #7b5cf5; --ok: #1f9d55; --warn: #c27c0e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0b0d14; --soft: #121521; --text: #e9ecf4; --muted: #9aa3b8; --border: #222736; --ok: #3ccf7f; --warn: #f0b44c; } }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.7 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+.layout { max-width: 1180px; margin: 0 auto; padding: 48px 20px 80px; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 48px; }
+main { min-width: 0; }
+a { color: var(--accent); }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; color: var(--text); text-decoration: none; }
+.brand img { width: 28px; height: 28px; }
+h1 { font-size: 38px; line-height: 1.2; letter-spacing: -0.02em; margin: 40px 0 8px; }
+h2 { font-size: 27px; margin: 64px 0 10px; letter-spacing: -0.01em; scroll-margin-top: 20px; }
+h2 .num { color: var(--accent); margin-right: 8px; }
+h3 { font-size: 20px; margin: 32px 0 4px; scroll-margin-top: 20px; }
+p, li { color: var(--muted); }
+strong { color: var(--text); }
+.lead { font-size: 19px; }
+code { font: 14px ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; background: var(--soft); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; color: var(--text); }
+.code { position: relative; }
+pre { background: var(--soft); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font: 14px/1.6 ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; margin: 12px 0; }
+pre code { background: none; border: 0; padding: 0; }
+.copy { position: absolute; top: 8px; right: 8px; font: 12px system-ui, sans-serif; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 9px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.code:hover .copy, .copy:focus { opacity: 1; }
+.copy.done { color: var(--ok); }
+.kw { color: var(--accent-2); font-weight: 600; }
+.str { color: var(--ok); }
+.cm { color: var(--muted); font-style: italic; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+td { color: var(--muted); }
+td.null { font-style: italic; opacity: .6; }
+.table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; margin: 12px 0; }
+.table-scroll tbody tr:last-child > * { border-bottom: 0; }
+.result-label { font-size: 13px; color: var(--muted); margin: 14px 0 -6px; }
+.tip, .warn { border: 1px solid var(--border); border-left: 4px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 10px; padding: 12px 16px; margin: 18px 0; }
+.warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.tip p, .warn p { margin: 0; }
+.tip strong:first-child, .warn strong:first-child { display: block; margin-bottom: 2px; }
+details { border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; margin: 12px 0; }
+details summary { cursor: pointer; color: var(--text); font-weight: 600; }
+details[open] summary { margin-bottom: 6px; }
+.exercise { color: var(--text); }
+.schema { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 16px 0; }
+.schema div { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: var(--soft); font: 14px/1.7 ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; color: var(--muted); }
+.schema b { display: block; color: var(--text); font-family: system-ui, sans-serif; font-size: 15px; margin-bottom: 2px; }
+.schema .pk { color: var(--accent); }
+.schema .fk { color: var(--accent-2); }
+nav.toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; font-size: 15px; padding-top: 6px; }
+nav.toc p { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+nav.toc li { margin: 0; }
+nav.toc a { display: block; padding: 4px 10px; border-left: 2px solid var(--border); color: var(--muted); text-decoration: none; }
+nav.toc a:hover, nav.toc a.active { color: var(--text); border-left-color: var(--accent); }
+nav.toc a.brand { display: inline-flex; padding: 0; border: 0; color: var(--text); }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; gap: 0; }
+  /* on a phone the contents would fill the first screen - only the logo stays */
+  nav.toc { position: static; max-height: none; padding: 0; }
+  nav.toc p, nav.toc ol { display: none; }
+  h1 { font-size: 30px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">Flase</a>
+  <p style="margin-top:28px">Contents</p>
+  <ol>
+    <li><a href="#how">How a database works</a></li>
+    <li><a href="#setup">Example database</a></li>
+    <li><a href="#select">SELECT - read data</a></li>
+    <li><a href="#where">WHERE - filter rows</a></li>
+    <li><a href="#order">ORDER BY and LIMIT</a></li>
+    <li><a href="#group">Counting and GROUP BY</a></li>
+    <li><a href="#join">JOIN - more tables</a></li>
+    <li><a href="#subquery">Subqueries</a></li>
+    <li><a href="#change">INSERT, UPDATE, DELETE</a></li>
+    <li><a href="#transactions">Transactions</a></li>
+    <li><a href="#tables">Creating tables</a></li>
+    <li><a href="#indexes">Indexes and EXPLAIN</a></li>
+    <li><a href="#dialects">MySQL vs PostgreSQL</a></li>
+    <li><a href="#next">Cheat sheet</a></li>
+  </ol>
+</nav>
+
+<main>
+  <h1>Learn SQL: how a database works and how to write queries</h1>
+  <p class="lead">A tutorial from zero: what tables, rows and keys are, how to read data with <code>SELECT</code>,
+    connect tables with <code>JOIN</code>, count with <code>GROUP BY</code> and safely change data.
+    Every example runs on one small shop database - the same SQL works in <strong>MySQL</strong>,
+    <strong>MariaDB</strong> and <strong>PostgreSQL</strong>, differences are marked.</p>
+  <p>You can follow along in any SQL client. In <a href="./">Flase</a> open <strong>SQL console</strong>, paste an example
+    and press <code>Ctrl + Enter</code> (statement under cursor) or <code>Ctrl + Shift + Enter</code> (whole script).</p>
+
+  <!-- 1 -->
+  <h2 id="how"><span class="num">1</span>How a database works</h2>
+  <p>A <strong>database server</strong> (MySQL, MariaDB, PostgreSQL...) is a program which keeps data on disk and answers
+    questions about it. Applications do not read its files - they send it text commands in the language <strong>SQL</strong>
+    (Structured Query Language), and the server returns rows or changes the data.</p>
+  <p>The data is organized in layers:</p>
+  <ul>
+    <li><strong>Server</strong> holds many <strong>databases</strong> - usually one per application (<code>shop</code>, <code>blog</code>...).
+      PostgreSQL adds one more layer, <strong>schemas</strong> (default <code>public</code>), inside a database.</li>
+    <li>A database holds <strong>tables</strong>. A table is like a spreadsheet with a fixed list of columns: <code>customers</code>, <code>orders</code>...</li>
+    <li>Every <strong>column</strong> has a name and a <strong>type</strong>: whole number (<code>INT</code>), decimal number
+      (<code>DECIMAL(10,2)</code> for money), text (<code>VARCHAR(100)</code>), date (<code>DATE</code>)... The server refuses a value of a wrong type.</li>
+    <li>Every <strong>row</strong> is one record - one customer, one order.</li>
+  </ul>
+
+  <h3>Keys connect tables</h3>
+  <p>Instead of writing the customer's name and address into every order, the customer is stored once and the order only
+    points to it. Two kinds of keys make this work:</p>
+  <ul>
+    <li><strong>Primary key</strong> - a column (or columns) whose value is unique for every row, usually <code>id</code>.
+      It is the "address" of the row: <code>customer 4</code> is always the same customer.</li>
+    <li><strong>Foreign key</strong> - a column which holds the primary key of a row in another table.
+      <code>orders.customer_id = 4</code> means "this order belongs to customer 4". The server checks that customer 4 exists
+      and does not let you delete it while it has orders.</li>
+  </ul>
+  <p>Splitting data into tables connected by keys is called <strong>normalization</strong>: every fact is stored once,
+    so changing an e-mail address means changing one row, not hundreds of orders.</p>
+  <div class="tip"><strong>In Flase</strong><p>Open a database and choose <strong>ER diagram</strong> - it draws all tables with lines for their foreign keys.</p></div>
+
+  <!-- 2 -->
+  <h2 id="setup"><span class="num">2</span>Example database</h2>
+  <p>Our shop has four tables. Primary keys are <span style="color:var(--accent)">blue</span>, foreign keys <span style="color:var(--accent-2)">violet</span>:</p>
+  <div class="schema">
+    <div><b>customers</b><span class="pk">id</span><br>name<br>email<br>city<br>created_at</div>
+    <div><b>products</b><span class="pk">id</span><br>name<br>category<br>price<br>stock</div>
+    <div><b>orders</b><span class="pk">id</span><br><span class="fk">customer_id</span> → customers<br>order_date<br>status</div>
+    <div><b>order_items</b><span class="pk fk">order_id</span> → orders<br><span class="pk fk">product_id</span> → products<br>quantity<br>price</div>
+  </div>
+  <p>One order has many items, each item is one product with its quantity and the price at the time of the order
+    (the price in <code>products</code> can change later). The primary key of <code>order_items</code> is the pair
+    <code>(order_id, product_id)</code> - a product is only once in an order.</p>
+  <p>Create a new, empty database (for example <code>shop_tutorial</code>), select it and run this script as a whole.
+    It creates the tables and fills them with data:</p>
+<pre><code class="sql" data-setup>CREATE TABLE customers (
+  id         INT PRIMARY KEY,
+  name       VARCHAR(100) NOT NULL,
+  email      VARCHAR(150) UNIQUE,
+  city       VARCHAR(80),
+  created_at DATE NOT NULL
+);
+
+CREATE TABLE products (
+  id       INT PRIMARY KEY,
+  name     VARCHAR(100) NOT NULL,
+  category VARCHAR(50) NOT NULL,
+  price    DECIMAL(10,2) NOT NULL,
+  stock    INT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE orders (
+  id          INT PRIMARY KEY,
+  customer_id INT NOT NULL,
+  order_date  DATE NOT NULL,
+  status      VARCHAR(20) NOT NULL,
+  FOREIGN KEY (customer_id) REFERENCES customers (id)
+);
+
+CREATE TABLE order_items (
+  order_id   INT NOT NULL,
+  product_id INT NOT NULL,
+  quantity   INT NOT NULL,
+  price      DECIMAL(10,2) NOT NULL,
+  PRIMARY KEY (order_id, product_id),
+  FOREIGN KEY (order_id) REFERENCES orders (id),
+  FOREIGN KEY (product_id) REFERENCES products (id)
+);
+
+INSERT INTO customers (id, name, email, city, created_at) VALUES
+  (1, 'Anna Nowak',     'anna@example.com',  'Warsaw', '2026-01-10'),
+  (2, 'John Smith',     'john@example.com',  'London', '2026-02-03'),
+  (3, 'Maria Garcia',   'maria@example.com', 'Madrid', '2026-02-21'),
+  (4, 'Piotr Kowalski', 'piotr@example.com', 'Warsaw', '2026-03-15'),
+  (5, 'Emma Brown',     NULL,                'London', '2026-04-02'),
+  (6, 'Lukas Muller',   'lukas@example.com', NULL,     '2026-05-11');
+
+INSERT INTO products (id, name, category, price, stock) VALUES
+  (1, 'Mechanical keyboard', 'Keyboards',   89.90,  25),
+  (2, 'Wireless mouse',      'Mice',        29.50, 120),
+  (3, '27-inch monitor',     'Monitors',   249.00,   8),
+  (4, 'USB-C hub',           'Accessories', 39.99,   0),
+  (5, 'Gaming mouse',        'Mice',        59.00,  40),
+  (6, 'Laptop stand',        'Accessories', 24.90,  60);
+
+INSERT INTO orders (id, customer_id, order_date, status) VALUES
+  (1, 1, '2026-03-01', 'delivered'),
+  (2, 2, '2026-03-05', 'delivered'),
+  (3, 1, '2026-04-12', 'shipped'),
+  (4, 3, '2026-04-20', 'delivered'),
+  (5, 4, '2026-05-02', 'new'),
+  (6, 2, '2026-05-03', 'cancelled'),
+  (7, 5, '2026-05-20', 'new');
+
+INSERT INTO order_items (order_id, product_id, quantity, price) VALUES
+  (1, 1, 1,  89.90), (1, 2, 2, 29.50),
+  (2, 3, 1, 249.00),
+  (3, 6, 1,  24.90), (3, 4, 2, 39.99),
+  (4, 5, 1,  59.00), (4, 2, 1, 29.50),
+  (5, 1, 2,  89.90),
+  (6, 3, 1, 249.00),
+  (7, 2, 3,  29.50), (7, 6, 1, 24.90);</code></pre>
+  <p>Note the details: text and dates are in single quotes (<code>'Warsaw'</code>), numbers are not.
+    <code>NULL</code> means "no value" - Emma has no e-mail, Lukas has no city. Statements end with <code>;</code>.
+    SQL keywords are written in capitals by habit only, <code>select</code> works too.</p>
+  <div class="tip"><strong>In Flase</strong><p>Click a table in the list to see its rows in the data grid, the <strong>Structure</strong> button in its toolbar shows its columns, types and keys.</p></div>
+
+  <!-- 3 -->
+  <h2 id="select"><span class="num">3</span>SELECT - read data</h2>
+  <p><code>SELECT</code> asks for rows. The simplest form returns all columns (<code>*</code>) of all rows of a table:</p>
+<pre><code class="sql">SELECT * FROM products;</code></pre>
+  <p>Usually you name only the columns you need - the result is smaller and the query does not break when a column is added:</p>
+<pre><code class="sql">SELECT name, price FROM products;</code></pre>
+  <p>Columns can be computed and renamed with <code>AS</code>. Here the value of goods in stock:</p>
+<pre><code class="sql">SELECT name, price, stock, price * stock AS stock_value
+FROM products;</code></pre>
+  <p class="result-label">Result</p>
+  <div class="table-scroll"><table><thead><tr><th>name</th><th>price</th><th>stock</th><th>stock_value</th></tr></thead><tbody>
+    <tr><td>Mechanical keyboard</td><td>89.90</td><td>25</td><td>2247.50</td></tr>
+    <tr><td>Wireless mouse</td><td>29.50</td><td>120</td><td>3540.00</td></tr>
+    <tr><td>27-inch monitor</td><td>249.00</td><td>8</td><td>1992.00</td></tr>
+    <tr><td>USB-C hub</td><td>39.99</td><td>0</td><td>0.00</td></tr>
+    <tr><td>Gaming mouse</td><td>59.00</td><td>40</td><td>2360.00</td></tr>
+    <tr><td>Laptop stand</td><td>24.90</td><td>60</td><td>1494.00</td></tr>
+  </tbody></table></div>
+  <p><code>DISTINCT</code> removes duplicate rows - which cities do our customers live in?</p>
+<pre><code class="sql">SELECT DISTINCT city FROM customers;</code></pre>
+  <p>The result has Warsaw, London, Madrid and an empty value (<code>NULL</code>) for Lukas - each once.</p>
+
+  <!-- 4 -->
+  <h2 id="where"><span class="num">4</span>WHERE - filter rows</h2>
+  <p><code>WHERE</code> keeps only the rows for which the condition is true:</p>
+<pre><code class="sql">SELECT name, price FROM products WHERE price &lt; 50;</code></pre>
+  <p>Comparisons are <code>=</code>, <code>&lt;&gt;</code> (not equal, also <code>!=</code>), <code>&lt;</code>, <code>&lt;=</code>,
+    <code>&gt;</code>, <code>&gt;=</code>. Conditions are joined with <code>AND</code> and <code>OR</code>; use parentheses when you mix them:</p>
+<pre><code class="sql">SELECT name, category, price
+FROM products
+WHERE (category = 'Mice' OR category = 'Keyboards') AND stock &gt; 0;</code></pre>
+  <h3>IN, BETWEEN, LIKE</h3>
+<pre><code class="sql">-- one of the listed values
+SELECT * FROM orders WHERE status IN ('new', 'shipped');
+
+-- range, both ends included
+SELECT * FROM orders WHERE order_date BETWEEN '2026-04-01' AND '2026-04-30';
+
+-- text pattern: % is any text, _ is one character
+SELECT name FROM products WHERE name LIKE '%mouse%';</code></pre>
+  <div class="warn"><strong>Upper and lower case</strong><p>MySQL and MariaDB usually compare text without regard to case,
+    so <code>LIKE '%mouse%'</code> also finds "Gaming Mouse". PostgreSQL is case sensitive - use <code>ILIKE</code> there,
+    or <code>LOWER(name) LIKE '%mouse%'</code> which works everywhere.</p></div>
+  <h3>NULL is not a value</h3>
+  <p><code>NULL</code> means "unknown", so <code>email = NULL</code> is never true - not even for a row without e-mail.
+    Use <code>IS NULL</code> and <code>IS NOT NULL</code>:</p>
+<pre><code class="sql">SELECT name FROM customers WHERE email IS NULL;</code></pre>
+  <p>The result is Emma Brown. Remember it also in conditions like <code>city &lt;&gt; 'Warsaw'</code> -
+    Lukas, whose city is <code>NULL</code>, is <strong>not</strong> in its result.</p>
+  <details><summary>Exercise: products of category Accessories which are out of stock</summary>
+<pre><code class="sql">SELECT name FROM products WHERE category = 'Accessories' AND stock = 0;</code></pre>
+    <p>Result: USB-C hub.</p></details>
+
+  <!-- 5 -->
+  <h2 id="order"><span class="num">5</span>ORDER BY and LIMIT</h2>
+  <p>Without <code>ORDER BY</code> the order of rows is not defined - the server returns them as it finds them,
+    and it can change. Sort explicitly, <code>DESC</code> means descending:</p>
+<pre><code class="sql">SELECT name, price FROM products ORDER BY price DESC;</code></pre>
+  <p>Sort by more columns - first by category, inside a category by price:</p>
+<pre><code class="sql">SELECT category, name, price FROM products ORDER BY category, price DESC;</code></pre>
+  <p><code>LIMIT</code> returns only the first rows, <code>OFFSET</code> skips some - this is how pages of results are made:</p>
+<pre><code class="sql">-- 3 most expensive products
+SELECT name, price FROM products ORDER BY price DESC LIMIT 3;
+
+-- second page of 3 rows
+SELECT name, price FROM products ORDER BY price DESC LIMIT 3 OFFSET 3;</code></pre>
+  <div class="tip"><strong>In Flase</strong><p>The data grid of a table does the same with clicks: a click on a column header sorts
+    (<code>Ctrl + click</code> adds more columns), a cell value gives a quick filter and the pager moves the <code>OFFSET</code>.
+    The button <strong>Open query in SQL console</strong> in the toolbar of the table opens the resulting <code>SELECT</code> in the console - a good way to learn how a filter is written in SQL.</p></div>
+
+  <!-- 6 -->
+  <h2 id="group"><span class="num">6</span>Counting and GROUP BY</h2>
+  <p><strong>Aggregate functions</strong> compute one value from many rows: <code>COUNT</code>, <code>SUM</code>,
+    <code>AVG</code>, <code>MIN</code>, <code>MAX</code>.</p>
+<pre><code class="sql">SELECT COUNT(*) AS products, MIN(price) AS cheapest, MAX(price) AS most_expensive,
+       ROUND(AVG(price), 2) AS average_price
+FROM products;</code></pre>
+  <p><code>COUNT(*)</code> counts rows, <code>COUNT(column)</code> counts only rows where the column is not <code>NULL</code>
+    - <code>SELECT COUNT(email) FROM customers</code> returns 5 of 6 customers.</p>
+  <h3>GROUP BY - one row per group</h3>
+  <p><code>GROUP BY</code> splits rows into groups with the same value and computes the aggregate for each group:</p>
+<pre><code class="sql">SELECT category, COUNT(*) AS products, SUM(stock) AS pieces
+FROM products
+GROUP BY category;</code></pre>
+  <p class="result-label">Result (order of groups may differ)</p>
+  <div class="table-scroll"><table><thead><tr><th>category</th><th>products</th><th>pieces</th></tr></thead><tbody>
+    <tr><td>Accessories</td><td>2</td><td>60</td></tr>
+    <tr><td>Keyboards</td><td>1</td><td>25</td></tr>
+    <tr><td>Mice</td><td>2</td><td>160</td></tr>
+    <tr><td>Monitors</td><td>1</td><td>8</td></tr>
+  </tbody></table></div>
+  <p>Rule: every column in <code>SELECT</code> must be either in <code>GROUP BY</code> or inside an aggregate function.
+    <code>SELECT category, name, COUNT(*) ... GROUP BY category</code> is an error - which of the two names of mice should be shown?</p>
+  <h3>HAVING - filter groups</h3>
+  <p><code>WHERE</code> filters rows <em>before</em> grouping, <code>HAVING</code> filters groups <em>after</em> it.
+    Statuses with more than one order:</p>
+<pre><code class="sql">SELECT status, COUNT(*) AS orders
+FROM orders
+GROUP BY status
+HAVING COUNT(*) &gt; 1;</code></pre>
+  <details><summary>Exercise: how many pieces of each product were ordered</summary>
+<pre><code class="sql">SELECT product_id, SUM(quantity) AS pieces
+FROM order_items
+GROUP BY product_id
+ORDER BY pieces DESC;</code></pre>
+    <p>Wireless mouse (product 2) is first with 6 pieces. Product names and leaving out cancelled orders need another table - that is the next chapter.</p></details>
+
+  <!-- 7 -->
+  <h2 id="join"><span class="num">7</span>JOIN - more tables in one query</h2>
+  <p>An order holds only <code>customer_id</code>. To see the customer's name, <code>JOIN</code> puts rows of two tables
+    side by side where the condition after <code>ON</code> is true:</p>
+<pre><code class="sql">SELECT orders.id, orders.order_date, customers.name, orders.status
+FROM orders
+JOIN customers ON customers.id = orders.customer_id;</code></pre>
+  <p>Table names are long, so tables get short <strong>aliases</strong>. This query is the same:</p>
+<pre><code class="sql">SELECT o.id, o.order_date, c.name, o.status
+FROM orders o
+JOIN customers c ON c.id = o.customer_id
+ORDER BY o.id;</code></pre>
+  <p class="result-label">Result</p>
+  <div class="table-scroll"><table><thead><tr><th>id</th><th>order_date</th><th>name</th><th>status</th></tr></thead><tbody>
+    <tr><td>1</td><td>2026-03-01</td><td>Anna Nowak</td><td>delivered</td></tr>
+    <tr><td>2</td><td>2026-03-05</td><td>John Smith</td><td>delivered</td></tr>
+    <tr><td>3</td><td>2026-04-12</td><td>Anna Nowak</td><td>shipped</td></tr>
+    <tr><td>4</td><td>2026-04-20</td><td>Maria Garcia</td><td>delivered</td></tr>
+    <tr><td>5</td><td>2026-05-02</td><td>Piotr Kowalski</td><td>new</td></tr>
+    <tr><td>6</td><td>2026-05-03</td><td>John Smith</td><td>cancelled</td></tr>
+    <tr><td>7</td><td>2026-05-20</td><td>Emma Brown</td><td>new</td></tr>
+  </tbody></table></div>
+  <h3>More joins: items of every order</h3>
+  <p>Joins can be chained. Every item with its order, customer and product, and the value of the line:</p>
+<pre><code class="sql">SELECT o.id AS order_id, c.name AS customer, p.name AS product,
+       i.quantity, i.price, i.quantity * i.price AS line_total
+FROM order_items i
+JOIN orders o    ON o.id = i.order_id
+JOIN customers c ON c.id = o.customer_id
+JOIN products p  ON p.id = i.product_id
+ORDER BY o.id, p.name;</code></pre>
+  <p>Combined with <code>GROUP BY</code> this answers real questions - how much did each customer spend (without cancelled orders)?</p>
+<pre><code class="sql">SELECT c.name, SUM(i.quantity * i.price) AS spent
+FROM customers c
+JOIN orders o      ON o.customer_id = c.id
+JOIN order_items i ON i.order_id = o.id
+WHERE o.status &lt;&gt; 'cancelled'
+GROUP BY c.id, c.name
+ORDER BY spent DESC;</code></pre>
+  <p class="result-label">Result</p>
+  <div class="table-scroll"><table><thead><tr><th>name</th><th>spent</th></tr></thead><tbody>
+    <tr><td>Anna Nowak</td><td>253.78</td></tr>
+    <tr><td>John Smith</td><td>249.00</td></tr>
+    <tr><td>Piotr Kowalski</td><td>179.80</td></tr>
+    <tr><td>Emma Brown</td><td>113.40</td></tr>
+    <tr><td>Maria Garcia</td><td>88.50</td></tr>
+  </tbody></table></div>
+  <h3>LEFT JOIN - keep rows without a match</h3>
+  <p><code>JOIN</code> (also called <code>INNER JOIN</code>) keeps only rows which have a match in both tables -
+    Lukas, who has no orders, is missing above. <code>LEFT JOIN</code> keeps every row of the left table and fills
+    the columns of the right one with <code>NULL</code> when there is no match:</p>
+<pre><code class="sql">SELECT c.name, COUNT(o.id) AS orders
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id, c.name
+ORDER BY orders DESC, c.name;</code></pre>
+  <p>Lukas Muller is in the result with 0 orders - <code>COUNT(o.id)</code> does not count the <code>NULL</code>.
+    Customers who never ordered anything are the rows where the right side is <code>NULL</code>:</p>
+<pre><code class="sql">SELECT c.name
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+WHERE o.id IS NULL;</code></pre>
+  <div class="warn"><strong>Do not forget ON</strong><p>A join without a proper condition combines every row with every row:
+    7 orders × 6 customers = 42 rows of nonsense. When a result has suspiciously many rows, check the <code>ON</code> conditions.</p></div>
+  <div class="tip"><strong>In Flase</strong><p><strong>Query builder</strong> lets you drag tables onto a canvas, connects them
+    by their foreign keys and writes the <code>JOIN</code> for you - with live SQL you can copy to the console.</p></div>
+  <details><summary>Exercise: how many pieces of each product were sold in orders which were not cancelled - with product names</summary>
+<pre><code class="sql">SELECT p.name, SUM(i.quantity) AS pieces
+FROM products p
+JOIN order_items i ON i.product_id = p.id
+JOIN orders o      ON o.id = i.order_id
+WHERE o.status &lt;&gt; 'cancelled'
+GROUP BY p.id, p.name
+ORDER BY pieces DESC;</code></pre>
+    <p>Wireless mouse leads with 6 pieces, the 27-inch monitor has only 1 - its second order was cancelled.
+    A product which was never ordered would be missing; with <code>FROM products p LEFT JOIN ...</code> it would be there with <code>NULL</code>.</p></details>
+
+  <!-- 8 -->
+  <h2 id="subquery"><span class="num">8</span>Subqueries</h2>
+  <p>A query in parentheses can be used as a value or a list inside another query. Products more expensive than the average:</p>
+<pre><code class="sql">SELECT name, price
+FROM products
+WHERE price &gt; (SELECT AVG(price) FROM products);</code></pre>
+  <p>Customers who ordered a monitor - the subquery returns a list of customer ids:</p>
+<pre><code class="sql">SELECT name FROM customers
+WHERE id IN (
+  SELECT o.customer_id
+  FROM orders o
+  JOIN order_items i ON i.order_id = o.id
+  WHERE i.product_id = 3
+);</code></pre>
+  <p>A long query is easier to read with <code>WITH</code> (common table expression) - name a partial result first, then use it like a table:</p>
+<pre><code class="sql">WITH order_totals AS (
+  SELECT order_id, SUM(quantity * price) AS total
+  FROM order_items
+  GROUP BY order_id
+)
+SELECT o.id, o.status, t.total
+FROM orders o
+JOIN order_totals t ON t.order_id = o.id
+WHERE t.total &gt; 100
+ORDER BY t.total DESC;</code></pre>
+  <p><code>WITH</code> works in PostgreSQL, MySQL 8 and MariaDB 10.2 or newer.</p>
+
+  <!-- 9 -->
+  <h2 id="change"><span class="num">9</span>INSERT, UPDATE, DELETE - change data</h2>
+  <h3>INSERT - add rows</h3>
+  <p>Name the columns and give their values in the same order. Columns you leave out get their default value or <code>NULL</code>:</p>
+<pre><code class="sql">INSERT INTO customers (id, name, email, city, created_at)
+VALUES (7, 'Sofia Rossi', 'sofia@example.com', 'Rome', '2026-06-01');</code></pre>
+  <p>The server checks the rules of the table: the same <code>id</code> or e-mail again is refused (primary key and
+    <code>UNIQUE</code>), a missing <code>name</code> too (<code>NOT NULL</code>), and an order of customer 99 who does not exist (foreign key).</p>
+  <h3>UPDATE - change rows</h3>
+  <p><code>SET</code> says what changes, <code>WHERE</code> says in which rows. New value can use the old one:</p>
+<pre><code class="sql">UPDATE products SET stock = stock + 10 WHERE id = 4;
+
+UPDATE orders SET status = 'delivered' WHERE id = 3;</code></pre>
+  <h3>DELETE - remove rows</h3>
+<pre><code class="sql">DELETE FROM customers WHERE id = 7;</code></pre>
+  <div class="warn"><strong>Always write WHERE first</strong><p><code>UPDATE products SET price = 0</code> without <code>WHERE</code>
+    changes <strong>every</strong> product, <code>DELETE FROM orders</code> deletes every order. A safe habit: write the
+    <code>SELECT</code> with your <code>WHERE</code>, check the rows, then change <code>SELECT *</code> to <code>DELETE</code>.
+    Prefer the primary key in conditions - <code>WHERE id = 4</code> hits exactly one row.</p></div>
+  <p>Deleting a row which other rows point to is refused: customer 1 cannot be deleted while orders 1 and 3 have
+    <code>customer_id = 1</code>. Delete (or move) the dependent rows first, or define the foreign key with
+    <code>ON DELETE CASCADE</code> so the server deletes them for you - carefully.</p>
+  <div class="tip"><strong>In Flase</strong><p>Every change made in the data grid is shown as SQL before it is executed, and with
+    <strong>Confirm every change</strong> in the settings of a connection the SQL console also asks before every
+    <code>UPDATE</code>, <code>DELETE</code> or <code>INSERT</code>. Rows of a <code>SELECT</code> from one table can be edited right in the console result.</p></div>
+
+  <!-- 10 -->
+  <h2 id="transactions"><span class="num">10</span>Transactions - all or nothing</h2>
+  <p>A <strong>transaction</strong> groups statements so that they happen all together or not at all. Moving money,
+    or deleting an order with its items, must not stop in the middle. <code>COMMIT</code> saves the changes,
+    <code>ROLLBACK</code> takes them all back:</p>
+<pre><code class="sql">START TRANSACTION;
+
+DELETE FROM order_items WHERE order_id = 6;
+DELETE FROM orders WHERE id = 6;
+
+-- check before saving: 6 orders left
+SELECT COUNT(*) FROM orders;
+
+-- changed my mind - nothing is deleted
+ROLLBACK;</code></pre>
+  <p>Replace <code>ROLLBACK</code> with <code>COMMIT</code> to keep the changes. Until <code>COMMIT</code>, other
+    connections do not see them. PostgreSQL also accepts <code>BEGIN</code> instead of <code>START TRANSACTION</code>.</p>
+  <div class="warn"><strong>Structure changes</strong><p>In MySQL and MariaDB <code>CREATE</code>, <code>ALTER</code> and
+    <code>DROP</code> save the open transaction automatically and cannot be rolled back. PostgreSQL can roll them back too.</p></div>
+  <div class="tip"><strong>In Flase</strong><p>Run the whole block with <code>Ctrl + Shift + Enter</code> - statements of one run share one session, so the transaction holds from <code>START TRANSACTION</code> to <code>ROLLBACK</code>.</p></div>
+
+  <!-- 11 -->
+  <h2 id="tables"><span class="num">11</span>Creating and changing tables</h2>
+  <p>You have seen <code>CREATE TABLE</code> in the setup script. Each column has a type and optional rules
+    (<strong>constraints</strong>): <code>NOT NULL</code>, <code>UNIQUE</code>, <code>DEFAULT</code>,
+    <code>PRIMARY KEY</code>, <code>FOREIGN KEY</code>, <code>CHECK</code>.</p>
+  <h3>Automatic ids</h3>
+  <p>In our examples ids were written by hand. Normally the server assigns them - and here the two families differ:</p>
+  <p class="result-label">MySQL / MariaDB</p>
+<pre><code class="sql" data-engine="mysql">CREATE TABLE reviews (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  rating     INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment    TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products (id)
+);</code></pre>
+  <p class="result-label">PostgreSQL</p>
+<pre><code class="sql" data-engine="postgres">CREATE TABLE reviews (
+  id         INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  product_id INT NOT NULL,
+  rating     INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment    TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products (id)
+);</code></pre>
+  <p>Now <code>id</code> is left out of <code>INSERT</code> and the server picks the next number (older PostgreSQL code uses <code>SERIAL</code>, which does the same):</p>
+<pre><code class="sql">INSERT INTO reviews (product_id, rating, comment)
+VALUES (1, 5, 'Great keys'), (2, 4, NULL);</code></pre>
+  <h3>ALTER TABLE and DROP TABLE</h3>
+<pre><code class="sql">-- add a column (existing rows get NULL)
+ALTER TABLE customers ADD COLUMN phone VARCHAR(30);
+
+-- remove it again
+ALTER TABLE customers DROP COLUMN phone;
+
+-- delete the whole table with its data
+DROP TABLE reviews;</code></pre>
+  <div class="tip"><strong>In Flase</strong><p><strong>Structure</strong> of a table (button in its toolbar) adds, changes and removes columns, indexes and foreign keys in a form and shows the <code>ALTER TABLE</code> it is going to run.</p></div>
+
+  <!-- 12 -->
+  <h2 id="indexes"><span class="num">12</span>Indexes and EXPLAIN - fast queries</h2>
+  <p>To find orders from May without help, the server reads <strong>every row</strong> of the table (a <em>full scan</em>).
+    With 7 rows it does not matter, with 7 million it does. An <strong>index</strong> is a sorted copy of a column with
+    pointers to rows - like the index at the end of a book:</p>
+<pre><code class="sql">CREATE INDEX idx_orders_date ON orders (order_date);</code></pre>
+  <p><code>EXPLAIN</code> in front of a query shows its <strong>plan</strong> - how the server is going to find the rows,
+    without running it:</p>
+<pre><code class="sql">EXPLAIN SELECT * FROM orders WHERE order_date &gt;= '2026-05-01';</code></pre>
+  <ul>
+    <li>Primary keys and <code>UNIQUE</code> columns have an index automatically. Columns of foreign keys get one in MySQL and MariaDB, in PostgreSQL create it yourself.</li>
+    <li>Index columns you often search, join or sort by. Each index makes <code>INSERT</code> and <code>UPDATE</code> a bit slower and takes space, so do not index everything.</li>
+    <li>On a tiny table the server may ignore the index - reading 7 rows directly is faster. Plans make sense on real amounts of data.</li>
+    <li>A function on the column usually prevents use of its index: <code>WHERE EXTRACT(YEAR FROM order_date) = 2026</code> scans, <code>WHERE order_date &gt;= '2026-01-01' AND order_date &lt; '2027-01-01'</code> uses the index.</li>
+  </ul>
+  <div class="tip"><strong>In Flase</strong><p><strong>Explain</strong> in the SQL console draws the plan as a tree with the cost and rows of each step and marks full scans; <strong>Analyze</strong> runs the query and adds the real time.</p></div>
+
+  <!-- 13 -->
+  <h2 id="dialects"><span class="num">13</span>Differences between MySQL and PostgreSQL</h2>
+  <p>The basics in this tutorial are standard SQL. The most common differences you meet next:</p>
+  <div class="table-scroll"><table><thead><tr><th></th><th>MySQL / MariaDB</th><th>PostgreSQL</th></tr></thead><tbody>
+    <tr><th>Quoting names</th><td><code>`order`</code></td><td><code>"order"</code> (case sensitive)</td></tr>
+    <tr><th>Automatic id</th><td><code>AUTO_INCREMENT</code></td><td><code>GENERATED ... AS IDENTITY</code>, <code>SERIAL</code></td></tr>
+    <tr><th>Id of inserted row</th><td><code>LAST_INSERT_ID()</code></td><td><code>INSERT ... RETURNING id</code></td></tr>
+    <tr><th>Case-insensitive search</th><td><code>LIKE</code> (by collation)</td><td><code>ILIKE</code></td></tr>
+    <tr><th>Joining text</th><td><code>CONCAT(a, b)</code></td><td><code>a || b</code> or <code>CONCAT(a, b)</code></td></tr>
+    <tr><th>Insert or update</th><td><code>INSERT ... ON DUPLICATE KEY UPDATE</code></td><td><code>INSERT ... ON CONFLICT (id) DO UPDATE</code></td></tr>
+    <tr><th>Current date</th><td><code>CURDATE()</code>, <code>NOW()</code></td><td><code>CURRENT_DATE</code>, <code>NOW()</code></td></tr>
+    <tr><th>Boolean</th><td><code>TINYINT(1)</code>, <code>TRUE</code> = 1</td><td>real <code>BOOLEAN</code></td></tr>
+    <tr><th>Rollback of CREATE / ALTER</th><td>no</td><td>yes</td></tr>
+    <tr><th>Integer division <code>7 / 2</code></th><td><code>3.5000</code></td><td><code>3</code> (write <code>7.0 / 2</code>)</td></tr>
+  </tbody></table></div>
+  <p>Avoid names which are SQL keywords (<code>order</code>, <code>user</code>, <code>group</code>) - that is why our tables are <code>orders</code> and <code>customers</code>.</p>
+
+  <!-- 14 -->
+  <h2 id="next"><span class="num">14</span>Cheat sheet</h2>
+  <p>The order in which the parts of a <code>SELECT</code> are written:</p>
+<pre><code>SELECT   columns, expressions, aggregates
+FROM     table
+JOIN     other_table ON condition
+WHERE    condition on rows
+GROUP BY columns
+HAVING   condition on groups
+ORDER BY columns [DESC]
+LIMIT    count OFFSET skip;</code></pre>
+  <p>The server <strong>evaluates</strong> them in a different order: <code>FROM</code> and <code>JOIN</code>, then
+    <code>WHERE</code>, <code>GROUP BY</code>, <code>HAVING</code>, <code>SELECT</code>, and at the end <code>ORDER BY</code> and <code>LIMIT</code>.
+    That is why an alias from <code>SELECT</code> (like <code>spent</code>) can be used in <code>ORDER BY</code> but not in <code>WHERE</code>.</p>
+  <h3>Where to go next</h3>
+  <ul>
+    <li>Change the example data and guess the result before you run a query - the fastest way to learn.</li>
+    <li>Window functions (<code>ROW_NUMBER() OVER (...)</code>) - ranking and running totals without <code>GROUP BY</code>.</li>
+    <li>Views (<code>CREATE VIEW</code>) - save a query under a name and select from it like from a table.</li>
+    <li>Manuals: <a href="https://dev.mysql.com/doc/refman/8.4/en/">MySQL</a>, <a href="https://mariadb.com/kb/en/sql-statements/">MariaDB</a>, <a href="https://www.postgresql.org/docs/current/tutorial.html">PostgreSQL tutorial</a>.</li>
+  </ul>
+  <p>When you are done, drop the tutorial database. To try all of this in a real interface, <a href="./#quick-start">run Flase with one Docker command</a>.</p>
+  <p>Found a mistake? <a href="https://github.com/MateuszBochen/flase/issues">Open an issue on GitHub</a>.</p>
+  <p><a href="./">← Back to Flase</a></p>
+</main>
+</div>
+
+<script>
+(() => {
+  // copy button and simple highlighting of SQL examples
+  const KEYWORDS = /\b(SELECT|FROM|WHERE|AND|OR|NOT|IN|IS|NULL|AS|ON|JOIN|LEFT|INNER|GROUP|BY|ORDER|HAVING|LIMIT|OFFSET|DESC|ASC|DISTINCT|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|INDEX|ALTER|ADD|DROP|COLUMN|PRIMARY|FOREIGN|KEY|REFERENCES|UNIQUE|DEFAULT|CHECK|BETWEEN|LIKE|WITH|START|TRANSACTION|ROLLBACK|COMMIT|EXPLAIN|AUTO_INCREMENT|GENERATED|ALWAYS|IDENTITY|INT|VARCHAR|DECIMAL|DATE|TEXT|TIMESTAMP|CURRENT_TIMESTAMP|COUNT|SUM|AVG|MIN|MAX|ROUND)\b/g;
+  const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const highlight = (sql) => sql.split(/('(?:[^']|'')*'|--[^\n]*)/).map((part, index) => {
+    if (index % 2 === 1) return part.startsWith('--') ? `<span class="cm">${escape(part)}</span>` : `<span class="str">${escape(part)}</span>`;
+    return escape(part).replace(KEYWORDS, '<span class="kw">$1</span>');
+  }).join('');
+  document.querySelectorAll('pre > code').forEach((code) => {
+    const sql = code.textContent;
+    code.innerHTML = highlight(sql);
+    const box = document.createElement('div');
+    box.className = 'code';
+    code.parentNode.replaceWith(box);
+    box.appendChild(code.parentNode);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy';
+    button.textContent = 'Copy';
+    button.addEventListener('click', () => {
+      navigator.clipboard.writeText(sql).then(() => {
+        button.textContent = 'Copied';
+        button.classList.add('done');
+        setTimeout(() => { button.textContent = 'Copy'; button.classList.remove('done'); }, 1500);
+      });
+    });
+    box.appendChild(button);
+  });
+
+  // active chapter in contents
+  const links = new Map([...document.querySelectorAll('nav.toc a[href^="#"]')].map((a) => [a.getAttribute('href').slice(1), a]));
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      links.forEach((a) => a.classList.remove('active'));
+      links.get(entry.target.id)?.classList.add('active');
+    });
+  }, {rootMargin: '0px 0px -75% 0px'});
+  document.querySelectorAll('main h2[id]').forEach((h2) => observer.observe(h2));
+})();
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import ConnectionWasUpdated from './Event/ConnectionWasUpdated';
+import ConnectionWasRemoved from './Event/ConnectionWasRemoved';
 import EventBus from '../EventBus/EventBus';
 import ConnectionFormWasSubmitted from '../../Component/ConnectionForm/Event/ConnectionFormWasSubmitted';
 import EventInterface from '../EventBus/EventInterface';
@@ -63,6 +64,12 @@ class ConnectionManager {
       if (established && established.connection !== event.getData()) {
         Object.assign(established.connection, event.getData());
       }
+    });
+
+    /** deleted in other browser tab - this one can still be logged in */
+    EventBus.subscribe(ConnectionWasRemoved, (event: EventInterface<ConnectionDataInterface>) => {
+      const established = this.listOfEstablishedConnections[event.getData().id];
+      if (established) this.disconnect(established, false);
     });
 
     /** Event subscriber for handle event of connection form submit */
@@ -191,8 +198,7 @@ class ConnectionManager {
 
     // remove from list of EstablishedConnections
     delete this.listOfEstablishedConnections[id];
-
-    ConnectionSettings.getInstance().saveNewListOfEstablishedConnection(this.listOfEstablishedConnections);
+    ConnectionSettings.getInstance().removeEstablishedConnection(establishedConnection);
 
     if (notify) {
       toast.error(`Connection ${establishedConnection.connection.displayName} was closed, log in again`, {id: `ws-${id}`});

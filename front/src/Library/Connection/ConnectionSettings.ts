@@ -8,6 +8,7 @@ import ConnectionWasRemoved from './Event/ConnectionWasRemoved';
 import EstablishedConnectionInterface from './Interface/EstablishedConnectionInterface';
 import ConnectionListWasChanged from './Event/ConnectionListWasChanged';
 import PasswordVault from './PasswordVault';
+import JwtExpiration from './JwtExpiration';
 
 
 class ConnectionSettings {
@@ -44,6 +45,44 @@ class ConnectionSettings {
         }
       });
     }
+    // connection added, changed or deleted in other browser tab
+    window.addEventListener('storage', (event) => {
+      if (event.key === this.SETTINGS_KEY_NAME) this.syncConnections();
+    });
+  }
+
+  /**
+   * takes over changes of list made in other browser tabs - called also before every change of the list,
+   * otherwise it would be written without them. Objects are changed in place (open tabs keep reference).
+   */
+  private syncConnections() {
+    const settings = SettingsAPI.getSettings<ConnectionDataInterface[]>(this.SETTINGS_KEY_NAME);
+    // missing or damaged list is not a deletion of all connections
+    if (!Array.isArray(settings)) {
+      return;
+    }
+    const stored = settings.filter(ConnectionSettings.isConnection);
+    const removed = this.connections.filter((item) => !stored.some((storedItem) => storedItem.id === item.id));
+    const updated: ConnectionDataInterface[] = [];
+    let added = false;
+    const next = stored.map((item) => {
+      const existing = this.connections.find((known) => known.id === item.id);
+      if (!existing) {
+        added = true;
+        return item;
+      }
+      if (JSON.stringify(existing) !== JSON.stringify(item)) {
+        // setting which is not stored any more (e.g. color) is unset
+        const unset = Object.fromEntries(Object.keys(existing).map((key) => [key, undefined]));
+        Object.assign(existing, unset, item);
+        updated.push(existing);
+      }
+      return existing;
+    });
+    this.connections.splice(0, this.connections.length, ...next);
+    updated.forEach((item) => EventBus.emit(new ConnectionWasUpdated(item)));
+    removed.forEach((item) => EventBus.emit(new ConnectionWasRemoved(item)));
+    if (added) EventBus.emit(new ConnectionListWasChanged());
   }
 
   private static isConnection(item: any): item is ConnectionDataInterface {
@@ -71,6 +110,7 @@ class ConnectionSettings {
       toast.error('Only connections defined by administrator are allowed');
       return;
     }
+    this.syncConnections();
     const areExistInList = this.getConnections().some((storedConnection) => storedConnection.displayName === data.displayName);
     if (areExistInList) {
       toast.error('Connection with same name already exist');
@@ -88,6 +128,7 @@ class ConnectionSettings {
    * Objects are changed in place - tabs keep reference to the same connection object and see new settings.
    */
   updateConnection = (id: string, changes: Partial<ConnectionDataInterface>): boolean => {
+    this.syncConnections();
     const connection = this.connections.find((item) => item.id === id);
     if (!connection) {
       return false;
@@ -102,7 +143,7 @@ class ConnectionSettings {
     const established = this.establishedConnections[id];
     if (established) {
       Object.assign(established.connection, changes);
-      SettingsAPI.setSettings<{[key:string]: EstablishedConnectionInterface}>(this.SETTINGS_KEY_ESTABLISHED_NAME, this.establishedConnections);
+      this.storeEstablishedConnection(established);
     }
     EventBus.emit(new ConnectionWasUpdated(connection));
     return true;
@@ -110,6 +151,7 @@ class ConnectionSettings {
 
   /** saved connection is deleted (it must be disconnected before) */
   removeConnection = (id: string): void => {
+    this.syncConnections();
     const index = this.connections.findIndex((item) => item.id === id);
     if (index === -1) {
       return;
@@ -117,8 +159,7 @@ class ConnectionSettings {
     const [removed] = this.connections.splice(index, 1);
     SettingsAPI.setSettings<ConnectionDataInterface[]>(this.SETTINGS_KEY_NAME, this.connections);
     if (this.establishedConnections[id]) {
-      delete this.establishedConnections[id];
-      SettingsAPI.setSettings<{[key:string]: EstablishedConnectionInterface}>(this.SETTINGS_KEY_ESTABLISHED_NAME, this.establishedConnections);
+      this.removeEstablishedConnection(this.establishedConnections[id]);
     }
     // remembered password of the connection
     PasswordVault.remove(id).catch(() => undefined);
@@ -146,12 +187,31 @@ class ConnectionSettings {
 
   addNewEstablishedConnection(data: EstablishedConnectionInterface) {
     this.establishedConnections[data.connection.id] = data;
-    SettingsAPI.setSettings<{[key:string]: EstablishedConnectionInterface}>(this.SETTINGS_KEY_ESTABLISHED_NAME, this.establishedConnections);
+    this.storeEstablishedConnection(data);
   }
 
-  saveNewListOfEstablishedConnection(newList: {[key:string]: EstablishedConnectionInterface}) {
-    this.establishedConnections = newList;
-    SettingsAPI.setSettings<{[key:string]: EstablishedConnectionInterface}>(this.SETTINGS_KEY_ESTABLISHED_NAME, this.establishedConnections);
+  removeEstablishedConnection(data: EstablishedConnectionInterface) {
+    const id = data.connection.id;
+    delete this.establishedConnections[id];
+    const stored = this.storedEstablishedConnections();
+    const session = JwtExpiration.sessionId(data.user.token);
+    // other browser tab logged in again meanwhile - its new session stays
+    if (!stored[id] || (session && JwtExpiration.sessionId(stored[id]?.user?.token) !== session)) {
+      return;
+    }
+    delete stored[id];
+    SettingsAPI.setSettings<{[key:string]: EstablishedConnectionInterface}>(this.SETTINGS_KEY_ESTABLISHED_NAME, stored);
+  }
+
+  /** only this connection is written - logins of other browser tabs are kept */
+  private storeEstablishedConnection(data: EstablishedConnectionInterface) {
+    SettingsAPI.setSettings<{[key:string]: EstablishedConnectionInterface}>(this.SETTINGS_KEY_ESTABLISHED_NAME,
+      {...this.storedEstablishedConnections(), [data.connection.id]: data});
+  }
+
+  private storedEstablishedConnections(): {[key:string]: EstablishedConnectionInterface} {
+    const stored = SettingsAPI.getSettings<{[key:string]: EstablishedConnectionInterface}>(this.SETTINGS_KEY_ESTABLISHED_NAME);
+    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
   }
 }
 
