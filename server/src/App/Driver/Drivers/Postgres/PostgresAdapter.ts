@@ -25,7 +25,9 @@ import PostgresSql from './PostgresSql';
 import PostgresSession, {PgFieldInterface, POSTGRES_FOREIGN_KEY_CHECKS_OFF} from './PostgresSession';
 import ReadOnlyGuard, {ReadOnlyRuleType} from '../../Query/ReadOnlyGuard';
 import {ForeignKeyChecksOffInterface, ForeignKeyChecksScopeType} from '../../ForeignKeyChecks';
-import PostgresCatalog, {CatalogColumnInterface} from './PostgresCatalog';
+import serverAddress from '../../serverAddress';
+import {TableAccessInterface} from '../../../Relations/VirtualRelationInterface';
+import PostgresCatalog, {CatalogColumnInterface, RELATION_KINDS} from './PostgresCatalog';
 import PostgresDdlBuilder from './PostgresDdlBuilder';
 import PostgresDumper from './PostgresDumper';
 import PostgresUsers from './PostgresUsers';
@@ -58,6 +60,8 @@ const READ_ONLY_RULES: ReadOnlyRuleType[] = [
   [/\bto\s+program\b|\blo_(export|import)\b/i, 'files cannot be written'],
 ];
 
+/** pg_class.relkind of views */
+const VIEW_KINDS: {[kind: string]: 'view' | 'materialized' | undefined} = {v: 'view', m: 'materialized'};
 /** types without = operator - rows are identified by text form of value */
 const NO_EQUALITY_TYPE = /^(json|xml|point|line|lseg|box|path|polygon|circle)\b/i;
 /** idle connection of pool is kept this long (pg default: 10 s) */
@@ -270,6 +274,21 @@ class PostgresAdapter implements DriverInterface {
     return true;
   }
 
+  get address(): string {
+    return `${serverAddress(this.dialect, this.dsnOptions, this.connectionData.connectionData.ssh)}/${this.database}`;
+  }
+
+  async getTableAccess(schema: string): Promise<TableAccessInterface> {
+    // only owner (member of its role, superuser) can alter table or view
+    const rows = await this.queryRows(
+      `SELECT c.relname AS name, pg_has_role(c.relowner, 'USAGE') AS alterable
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relkind = ANY($2)`,
+      [schema, RELATION_KINDS],
+    );
+    return {visible: rows.map((row: any) => row.name), alterable: rows.filter((row: any) => row.alterable).map((row: any) => row.name)};
+  }
+
   /** databases of server - tree of connection without database in DSN */
   async getCatalogs(): Promise<{name: string, canConnect: boolean, current: boolean, size: number | null}[]> {
     const rows = await this.queryRows(
@@ -348,6 +367,7 @@ class PostgresAdapter implements DriverInterface {
           dataBaseName: schema,
           primaryColumns: [],
           uniqueColumns: [],
+          view: VIEW_KINDS[relation.kind],
         }));
         if (relations.length) {
           const columns = await this.loadColumns(schema, null);
@@ -360,6 +380,7 @@ class PostgresAdapter implements DriverInterface {
               dataBaseName: schema,
               primaryColumns: tableColumns.filter((column) => column.primaryKey),
               uniqueColumns: [],
+              view: VIEW_KINDS[relation.kind],
             });
           });
         }

@@ -56,6 +56,9 @@ import {DatabaseOperationType, MaintenanceResultInterface} from '../../Interface
 import {DumpProgressCallbackType} from '../../../Transfer/DumpParts';
 import {MYSQL_SYNTAX} from './MysqlSyntax';
 import DriverFeaturesInterface from '../../DriverFeaturesInterface';
+import serverAddress from '../../serverAddress';
+import {alterableTables} from './MysqlGrants';
+import {TableAccessInterface} from '../../../Relations/VirtualRelationInterface';
 const mysql = require('mysql2');
 
 /** idle connection of pool is closed by driver after this time */
@@ -250,6 +253,19 @@ class MysqlAdapter implements DriverInterface {
     return true;
   }
 
+  get address(): string {
+    return serverAddress(this.dialect, this.dsnOptions, this.connectionData.connectionData.ssh);
+  }
+
+  async getTableAccess(databaseName: string): Promise<TableAccessInterface> {
+    const [tables, grants] = await Promise.all([
+      this.queryRows('SELECT `TABLE_NAME` AS `name` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = ?', [databaseName]),
+      this.queryRows('SHOW GRANTS'),
+    ]);
+    const visible = tables.map((row: any) => String(row.name));
+    return {visible, alterable: alterableTables(grants.map((row: any) => String(Object.values(row)[0])), databaseName, visible)};
+  }
+
   /** MySQL has no level above databases */
   async getCatalogs(): Promise<null> {
     return null;
@@ -301,11 +317,12 @@ class MysqlAdapter implements DriverInterface {
   }
 
   getListOfTablesInDatabase(databaseName:string): Observable<TableInformationInterface> {
-    const showTablesQuery = mysql.format('SHOW TABLES FROM ??', [databaseName]);
+    const showTablesQuery = mysql.format('SHOW FULL TABLES FROM ??', [databaseName]);
     this.log('Show tables');
 
     return new Observable(observer => {
       const tableNames: string[] = [];
+      const views = new Set<string>();
       // columns and keys of all tables by two queries - they were three queries per table, which filled the pool
       // (5 connections) for seconds with remote database and the first opened table waited behind them
       const structure = this.structureOfDatabase(databaseName);
@@ -313,18 +330,20 @@ class MysqlAdapter implements DriverInterface {
 
       this.streamQueryResults(showTablesQuery).subscribe({
         next: (record) => {
-          Object.values(record).forEach((value) => {
-            const tableName = `${value}`;
-            tableNames.push(tableName);
-            // send empty object to short loading
-            observer.next({
-              tableName: tableName,
-              columns: [],
-              preload: true,
-              dataBaseName: databaseName,
-              primaryColumns: [],
-              uniqueColumns: [],
-            });
+          // name of table and Table_type (BASE TABLE, VIEW, SYSTEM VIEW, SEQUENCE)
+          const [name, type] = Object.values(record);
+          const tableName = `${name}`;
+          tableNames.push(tableName);
+          if (/VIEW/.test(`${type}`)) views.add(tableName);
+          // send empty object to short loading
+          observer.next({
+            tableName: tableName,
+            columns: [],
+            preload: true,
+            dataBaseName: databaseName,
+            primaryColumns: [],
+            uniqueColumns: [],
+            view: views.has(tableName) ? 'view' : undefined,
           });
         },
         error: (error) => observer.error(error),
@@ -340,6 +359,7 @@ class MysqlAdapter implements DriverInterface {
                 dataBaseName: databaseName,
                 primaryColumns: columns.filter((column) => table!.primary.has(column.name)),
                 uniqueColumns: [],
+                view: views.has(tableName) ? 'view' : undefined,
               });
             });
             observer.complete();

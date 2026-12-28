@@ -10,8 +10,20 @@ versions follow [Semantic Versioning](https://semver.org/). A `v*` tag publishes
   database or both, also of views and materialized views; tooltip of column has its name, type and the whole comment.
   Columns without comment are shown by name, generated SQL uses names always, exported SVG has the chosen texts
   ([#25](https://github.com/MateuszBochen/flase/issues/25))
+- **Virtual relations** - "Add virtual relation" in ER diagram relates tables and views without a foreign key in the
+  database (dashed line, also in exported SVG), also by more columns and on read only connections; right click on the line
+  edits or removes it ([#26](https://github.com/MateuszBochen/flase/issues/26))
+- **Virtual relations shared by all users of a database** - "Share with all users of this database" stores the relation in
+  a JSON file on the server of Flase; it needs `FLASE_DATA_DIR` and a volume, without it relations are only in the browser.
+  Everybody logged in to the database uses them, they are changed by users who can change structure of the table in the
+  database (ALTER privilege, owner in PostgreSQL)
+- **Joins of query builder** follow virtual relations too and composite keys are joined by all columns; when more relations
+  join the same tables, a menu offers them
+- **Views in list of tables** are marked with an eye icon in the sidebar, tooltip tells materialized views
 
 ### Fixed
+- **Buttons of popups** opened from query builder and other tools were cut and had double border
+- **Kind of join in query builder** - INNER / LEFT / RIGHT chosen on second line between the same tables was ignored
 - **Enter in filter of tables** - Enter pressed right after typing sometimes did not open the highlighted table
 
 ## [0.14.1] - 2026-12-23

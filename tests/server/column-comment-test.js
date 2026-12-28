@@ -44,6 +44,9 @@ const run = async (label, dsn, database, create, drop, relations) => {
     const table = (await until((m) => m.payload?.tableName === relation && m.payload.preload === false))?.payload;
     const comments = JSON.stringify(table?.columns.map((column) => column.comment ?? null));
     check(`${label}: comment of column of ${relation}, none of the other`, comments === JSON.stringify([null, TEXT]), comments);
+    const view = relation === 'cc_mat' ? 'materialized' : relation === 'cc_view' ? 'view' : undefined;
+    const kinds = messages.filter((m) => m.payload?.tableName === relation).map((m) => m.payload.view);
+    check(`${label}: ${relation} is ${view || 'table'} in short and full list`, kinds.length === 2 && kinds.every((kind) => kind === view), kinds.join());
   }
   await execute('drop', drop);
   ws.close();

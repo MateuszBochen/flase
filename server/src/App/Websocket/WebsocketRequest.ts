@@ -32,6 +32,7 @@ import {GetDatabaseObjectsCommandHandler, GetObjectDdlCommandHandler, GetServerO
 import QueryErrorInterface from '../Driver/Interface/Data/QueryErrorInterface';
 import CompareSchemaCommandHandler from './CommandHandler/CompareSchemaCommandHandler';
 import CountRecordsCommandHandler from './CommandHandler/CountRecordsCommandHandler';
+import {DeleteRelationCommandHandler, GetRelationsCommandHandler, SaveRelationCommandHandler} from './CommandHandler/RelationCommandHandlers';
 import CountCache from './Result/CountCache';
 
 class WebsocketRequest {
@@ -45,6 +46,7 @@ class WebsocketRequest {
     CommandType.APPLY_ROW_CHANGES, CommandType.CHANGE_STRUCTURE, CommandType.CHANGE_USER, CommandType.DATABASE_OPERATION,
     CommandType.SET_SERVER_VARIABLE, CommandType.REPLICATION_ACTION, CommandType.FIND_REPLACE, CommandType.KILL_PROCESS,
     CommandType.EXECUTE_STATEMENTS, CommandType.CANCEL_QUERY, CommandType.COUNT_RECORDS,
+    CommandType.SAVE_RELATION, CommandType.DELETE_RELATION,
   ];
   /** commands which change data - remembered counts of rows of the connection are not valid anymore */
   private static readonly CHANGING_DATA: string[] = [
@@ -177,6 +179,9 @@ class WebsocketRequest {
     [CommandType.GET_BINARY_VALUE]: GetBinaryValueCommandHandler,
     [CommandType.GET_CATALOGS]: GetCatalogsCommandHandler,
     [CommandType.COMPARE_SCHEMA]: CompareSchemaCommandHandler,
+    [CommandType.GET_RELATIONS]: GetRelationsCommandHandler,
+    [CommandType.SAVE_RELATION]: SaveRelationCommandHandler,
+    [CommandType.DELETE_RELATION]: DeleteRelationCommandHandler,
   };
 
   private sendError(command: CommandInterface, error: any): void {

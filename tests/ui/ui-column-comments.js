@@ -114,6 +114,20 @@ const create = pg ? [
   check('choice is remembered', await label('cu_orders', 'cust_id') === 'Klient');
   await qb.getByLabel('Column labels').selectOption('name');
   check('QB: back to names', await label('cu_orders', 'cust_id') === 'cust_id');
+  // --- views are marked in list of tables
+  await page.getByText('Comments', {exact: true}).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('button[title="Load database list"]').first().dispatchEvent('mousedown');
+  await page.waitForTimeout(800);
+  await page.locator('.database-list-menu-root, aside, body').first().getByText(database, {exact: true}).first().click();
+  const list = page.locator('.table-list-menu-root').first();
+  await list.locator('input[placeholder="Filter tables…"]').fill('cu_');
+  await list.locator('li', {hasText: /^cu_view$/}).waitFor();
+  await page.waitForTimeout(500);
+  const marks = await list.locator('li').evaluateAll((items) => items.map((item) => `${item.innerText.trim()}:${item.querySelector('.table-list-view')?.title || ''}`).join());
+  check('sidebar marks views', marks === `cu_customers:,${pg ? 'cu_mat:Materialized view,' : ''}cu_orders:,cu_view:View`, marks);
+  await page.screenshot({path: `${OUT}/sidebar-views-${engine}.png`, clip: {x: 0, y: 0, width: 420, height: 500}});
+
   check('no page errors', !errors.length, errors.join(' | '));
   await browser.close();
   await execute(drop);

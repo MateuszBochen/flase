@@ -22,6 +22,8 @@ import CreateViewPopup from '../../DatabaseOperations/CreateViewPopup';
 import buildSql, {AGGREGATES, JoinKindType, OPERATORS, QbColumnInterface, QbJoinInterface, QbStateInterface, QbTableInterface} from './buildSql';
 import {columnLabel, columnTitle, useColumnLabelMode} from '../../../Library/Table/ColumnLabels';
 import ColumnLabelSelect from '../../../UI/ColumnLabelSelect/ColumnLabelSelect';
+import joinCandidates, {JoinCandidateInterface} from './joinCandidates';
+import {useRelations} from '../../../Library/Relations/Relations';
 import './style.css';
 
 export interface QueryBuilderPropsInterface extends ApplicationInterface {
@@ -59,6 +61,7 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
   const listTables = () => tableManager.getTablesListForDatabase(props.connection, {name: props.database}).filter((table) => !table.preload);
   const [tables, setTables] = useState<TableInformationInterface[]>(listTables());
   const [state, setState] = useState<QbStateInterface>(() => ({...EMPTY, ...(TabState.get(tabId).queryBuilder || {})}));
+  const {relations} = useRelations(props.connection, props.database);
   const [filter, setFilter] = useState<string>('');
   const [pan, setPan] = useState<{x: number, y: number}>({x: 0, y: 0});
   const [drag, setDrag] = useState<DragType | null>(null);
@@ -92,29 +95,40 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
     if (operation.kind === 'createView') tableManager.askForTableList(props.connection, {name: props.database}, true);
   });
 
-  /** new table is joined by foreign key to a table already in query */
-  const addTable = (table: string, position?: {x: number, y: number}) => update((previous) => {
+  /**
+   * new table is joined by foreign key or virtual relation to a table already in query;
+   * when more relations join them, the first one is used and menu at mouse position offers the others
+   */
+  const addTable = (event: {clientX: number, clientY: number}, table: string, position?: {x: number, y: number}) => {
     let alias = table;
-    for (let index = 2; previous.tables.some((item) => item.alias === alias); index++) alias = `${table}_${index}`;
-    const count = previous.tables.length;
+    for (let index = 2; state.tables.some((item) => item.alias === alias); index++) alias = `${table}_${index}`;
+    const count = state.tables.length;
     const box: QbTableInterface = {alias, table, x: position?.x ?? 20 + (count % 4) * (BOX_WIDTH + 60), y: position?.y ?? 20 + Math.floor(count / 4) * 220};
-    const joins = [...previous.joins];
     const info = infoOf(table);
-    for (const other of previous.tables) {
+    const related = state.tables.map((other) => {
       const otherInfo = infoOf(other.table);
-      const outgoing = info?.columns.find((column) => column.reference?.table.name === other.table && column.reference.table.databaseName === props.database);
-      const incoming = otherInfo?.columns.find((column) => column.reference?.table.name === table && column.reference.table.databaseName === props.database);
-      if (outgoing) {
-        joins.push({id: uuidv4(), left: {alias: other.alias, column: outgoing.reference!.columnName}, right: {alias, column: outgoing.name}, kind: 'INNER'});
-        break;
-      }
-      if (incoming) {
-        joins.push({id: uuidv4(), left: {alias: other.alias, column: incoming.name}, right: {alias, column: incoming.reference!.columnName}, kind: 'INNER'});
-        break;
-      }
+      return {other, candidates: info && otherInfo ? joinCandidates(otherInfo, info, relations) : []};
+    }).find(({candidates}) => candidates.length);
+    const joinsOf = (candidate: JoinCandidateInterface): QbJoinInterface[] => candidate.pairs.map((pair) => (
+      {id: uuidv4(), left: {alias: related!.other.alias, column: pair.left}, right: {alias, column: pair.right}, kind: 'INNER'}));
+    const added = related ? joinsOf(related.candidates[0]) : [];
+    update((previous) => ({...previous, tables: [...previous.tables, box], joins: [...previous.joins, ...added]}));
+
+    if (related && related.candidates.length > 1) {
+      const isBetween = (join: QbJoinInterface) => [join.left.alias, join.right.alias].sort().join('\n') === [related.other.alias, alias].sort().join('\n');
+      const joinBy = (joins: QbJoinInterface[]) => update((previous) => ({...previous, joins: [...previous.joins.filter((join) => !isBetween(join)), ...joins]}));
+      setMenu({x: event.clientX, y: event.clientY, items: [
+        {label: `Join ${alias} with ${related.other.alias} by`, disabled: true},
+        ...related.candidates.map((candidate, index): ContextMenuItem => ({
+          label: candidate.label,
+          hint: [candidate.virtual && 'virtual', index === 0 && '✓'].filter(Boolean).join(' ') || undefined,
+          onClick: () => joinBy(joinsOf(candidate)),
+        })),
+        'separator',
+        {label: 'No join', onClick: () => joinBy([])},
+      ]});
     }
-    return {...previous, tables: [...previous.tables, box], joins};
-  });
+  };
 
   const removeTable = (alias: string) => update((previous) => ({
     ...previous,
@@ -142,9 +156,18 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
     return {...previous, columns};
   });
 
-  const setJoin = (id: string, values: Partial<QbJoinInterface> | null) => update((previous) => ({
+  const removeJoin = (id: string) => update((previous) => ({...previous, joins: previous.joins.filter((join) => join.id !== id)}));
+
+  /** all conditions between the two tables are one JOIN - they have the same kind, written from side of each condition */
+  const setJoinKind = (changed: QbJoinInterface, kind: JoinKindType) => update((previous) => ({
     ...previous,
-    joins: values === null ? previous.joins.filter((join) => join.id !== id) : previous.joins.map((join) => join.id === id ? {...join, ...values} : join),
+    joins: previous.joins.map((join) => {
+      if (join.left.alias === changed.left.alias && join.right.alias === changed.right.alias) return {...join, kind};
+      if (join.left.alias === changed.right.alias && join.right.alias === changed.left.alias) {
+        return {...join, kind: kind === 'LEFT' ? 'RIGHT' : kind === 'RIGHT' ? 'LEFT' : kind};
+      }
+      return join;
+    }),
   }));
 
   /** position of mouse in coordinates of canvas content */
@@ -211,9 +234,9 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
     event.stopPropagation();
     const kinds: JoinKindType[] = ['INNER', 'LEFT', 'RIGHT'];
     setMenu({x: event.clientX, y: event.clientY, items: [
-      ...kinds.map((kind): ContextMenuItem => ({label: `${kind} JOIN`, hint: join.kind === kind ? '✓' : undefined, onClick: () => setJoin(join.id, {kind})})),
+      ...kinds.map((kind): ContextMenuItem => ({label: `${kind} JOIN`, hint: join.kind === kind ? '✓' : undefined, onClick: () => setJoinKind(join, kind)})),
       'separator',
-      {label: 'Remove join', danger: true, onClick: () => setJoin(join.id, null)},
+      {label: 'Remove join', danger: true, onClick: () => removeJoin(join.id)},
     ]});
   };
 
@@ -255,7 +278,7 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
                   type="button"
                   draggable
                   onDragStart={(event) => event.dataTransfer.setData('text/flase-table', table.tableName)}
-                  onClick={() => addTable(table.tableName)}
+                  onClick={(event) => addTable(event, table.tableName)}
                   title="Click or drag to canvas to add table"
                 >
                   <FontAwesomeIcon icon={faPlus} /> {table.tableName}
@@ -279,11 +302,11 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
               const table = event.dataTransfer.getData('text/flase-table');
               if (table) {
                 const at = point(event);
-                addTable(table, {x: Math.max(0, Math.round(at.x - 40)), y: Math.max(0, Math.round(at.y - 10))});
+                addTable(event, table, {x: Math.max(0, Math.round(at.x - 40)), y: Math.max(0, Math.round(at.y - 10))});
               }
             }}
           >
-            {!state.tables.length && <div className="qb-empty">Click or drag tables from the list. Joins follow foreign keys; drag ● of a column to a column of other table for own join.</div>}
+            {!state.tables.length && <div className="qb-empty">Click or drag tables from the list. Joins follow foreign keys and virtual relations of ER diagram; drag ● of a column to a column of other table for own join.</div>}
             <div className="qb-content" style={{transform: `translate(${pan.x}px, ${pan.y}px)`}}>
               <svg className="qb-joins">
                 {state.joins.map((join) => {

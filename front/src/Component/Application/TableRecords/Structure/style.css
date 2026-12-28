@@ -156,7 +156,8 @@
   background-color: #a8413e;
 }
 
-.cmp-structure-view .structure-section-action {
+.cmp-structure-view .structure-section-action,
+.cmp-structure-form .structure-section-action {
   margin-left: 12px;
   padding: 0 6px;
   border: none;
@@ -167,7 +168,8 @@
   cursor: pointer;
 }
 
-.cmp-structure-view .structure-section-action:hover {
+.cmp-structure-view .structure-section-action:hover,
+.cmp-structure-form .structure-section-action:hover {
   text-decoration: underline;
 }
 

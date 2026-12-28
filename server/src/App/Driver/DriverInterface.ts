@@ -11,6 +11,7 @@ import TableStructureInterface from './Interface/Data/TableStructureInterface';
 import ProcessInterface from './Interface/Data/ProcessInterface';
 import {DumpOptionsInterface} from './Interface/Data/TransferInterface';
 import SqlDialectType from './Query/SqlDialectType';
+import {TableAccessInterface} from '../Relations/VirtualRelationInterface';
 import {UserManagerInterface} from './Interface/Data/UserInterface';
 import {StructureChangeType} from './Interface/Data/StructureChangeInterface';
 import {DatabaseSearchResultInterface, SearchModeType} from './Interface/Data/DatabaseSearchInterface';
@@ -71,6 +72,14 @@ interface DriverInterface {
    * Stop query running in session of given tab (KILL QUERY), false when nothing runs
    */
   cancel(tabId: string): Promise<boolean>;
+
+  /** address of server (with database of PostgreSQL, SSH server) - the same for all users of the server */
+  readonly address: string;
+
+  /**
+   * Tables and views of database visible for the user, and those whose structure the user can change
+   */
+  getTableAccess(databaseName: string): Promise<TableAccessInterface>;
 
   /**
    * Databases of PostgreSQL server (level above schemas), null for MySQL

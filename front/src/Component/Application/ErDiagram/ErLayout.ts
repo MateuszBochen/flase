@@ -1,5 +1,6 @@
 import TableInformationInterface from '../../../Library/Table/Interface/TableInformationInterface';
 import ColumnInterface from '../../../Library/Table/Interface/ColumnInterface';
+import {VirtualRelationInterface} from '../../../Library/Relations/Relations';
 import {columnLabel, ColumnLabelModeType, textCells} from '../../../Library/Table/ColumnLabels';
 
 export const HEADER_HEIGHT = 26;
@@ -13,7 +14,15 @@ const MAX_COLUMN_HEIGHT = 1400;
 export type BoxType = {x: number, y: number, width: number, height: number};
 
 /** one relation line - column of table points to column of referenced table */
-export type RelationType = {from: string, fromColumn: string, to: string, toColumn: string, constraint?: string};
+export type RelationType = {
+  from: string,
+  fromColumn: string,
+  to: string,
+  toColumn: string,
+  constraint?: string,
+  /** line is not a foreign key */
+  virtual?: VirtualRelationInterface,
+};
 
 export const tableHeight = (table: TableInformationInterface): number => HEADER_HEIGHT + Math.max(1, table.columns.length) * ROW_HEIGHT + 6;
 
@@ -44,6 +53,14 @@ export const relationsOf = (tables: TableInformationInterface[]): RelationType[]
       toColumn: column.reference!.columnName,
       constraint: column.reference!.constraintName,
     })));
+};
+
+/** virtual relations of tables in diagram - one line for every pair of columns */
+export const virtualRelationsOf = (tables: TableInformationInterface[], relations: VirtualRelationInterface[]): RelationType[] => {
+  if (!relations.length) return [];
+  const names = new Set(tables.map((table) => table.tableName));
+  return relations.filter((relation) => names.has(relation.from) && names.has(relation.to))
+    .flatMap((relation) => relation.columns.map((pair) => ({from: relation.from, fromColumn: pair.from, to: relation.to, toColumn: pair.to, virtual: relation})));
 };
 
 /**

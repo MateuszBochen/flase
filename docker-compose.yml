@@ -10,7 +10,10 @@ services:
       - "3001:3001"
     volumes:
       - ./:/var/www/html/
-    # environment:
+      - flase_data:/var/lib/flase
+    environment:
+      # shared virtual relations - out of the source directory, server restarts when a file in it changes
+      FLASE_DATA_DIR: /var/lib/flase
     #   # connections defined by administrator - JSON array, item is DSN or object
     #   # (name, dsn, username, readOnly, color, confirmChanges, ssh); readOnly is enforced by server
     #   FLASE_CONNECTIONS: >-
@@ -116,6 +119,7 @@ services:
       - "5433:5433"
 
 volumes:
+  flase_data:
   mysql_data:
   mariadb_data:
   postgres_data:

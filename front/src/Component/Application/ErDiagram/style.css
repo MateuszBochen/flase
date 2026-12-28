@@ -131,6 +131,15 @@
   stroke-width: 1.3;
 }
 
+.cmp-er-diagram .er-relation.virtual {
+  stroke: #c9843b;
+  stroke-dasharray: 6 4;
+}
+
+.cmp-er-diagram .er-arrow.virtual {
+  fill: #c9843b;
+}
+
 .cmp-er-diagram .er-relation.highlight {
   stroke: var(--accent);
   stroke-width: 2.2;

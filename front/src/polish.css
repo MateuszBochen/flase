@@ -224,7 +224,10 @@ input[type="radio"] {
 
 /* ---------- buttons ---------- */
 
+/* height and border - popup opened inside of a tool must not take style of toolbar buttons of the tool */
 .button.main-button {
+  height: auto;
+  border: none;
   border-radius: var(--radius);
   font-family: var(--font-ui);
   font-size: 13px;
