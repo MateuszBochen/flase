@@ -406,6 +406,7 @@ class PostgresAdapter implements DriverInterface {
         orgName: column.name,
         type: column.type,
         enumValues: column.enumValues || undefined,
+        comment: column.comment || undefined,
         // ALWAYS identity cannot be updated, generated columns are computed, bytea is edited as bytes by value editor
         editable: !column.generated && column.identity !== 'a',
         nullable: column.nullable,

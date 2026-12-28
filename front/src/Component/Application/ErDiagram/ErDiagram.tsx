@@ -17,6 +17,8 @@ import ForeignKeyForm from '../TableRecords/Structure/ForeignKeyForm';
 import openTableTab from '../TableRecords/openTableTab';
 import '../TableRecords/Structure/style.css';
 import ErTable, {ErTableHandlersInterface} from './ErTable';
+import {useColumnLabelMode} from '../../../Library/Table/ColumnLabels';
+import ColumnLabelSelect from '../../../UI/ColumnLabelSelect/ColumnLabelSelect';
 import './style.css';
 
 export interface ErDiagramPropsInterface extends ApplicationInterface {
@@ -101,6 +103,7 @@ export default (props: ErDiagramPropsInterface) => {
   const [pan, setPan] = useState<{x: number, y: number}>({x: 0, y: 0});
   const [zoom, setZoom] = useState<number>(1);
   const [hovered, setHovered] = useState<string | null>(null);
+  const labelMode = useColumnLabelMode();
   const [filter, setFilter] = useState<string>('');
   /** typing in filter does not wait for layout of thousands of tables */
   const deferredFilter = useDeferredValue(filter);
@@ -177,7 +180,7 @@ export default (props: ErDiagramPropsInterface) => {
   }, [tables, deferredFilter]);
 
   const relations = useMemo(() => relationsOf(shownTables), [shownTables]);
-  const layout = useMemo(() => autoLayout(shownTables, relations), [shownTables, relations]);
+  const layout = useMemo(() => autoLayout(shownTables, relations, labelMode), [shownTables, relations, labelMode]);
   /** saved position wins over automatic one */
   const boxes = useMemo(() => {
     const result: {[table: string]: BoxType} = {};
@@ -394,6 +397,7 @@ export default (props: ErDiagramPropsInterface) => {
         <span className="er-title-text">{props.database}</span>
         <span className="er-count">{shownTables.length} tables · {relations.length} relations</span>
         <input placeholder="Filter (with related tables)" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <ColumnLabelSelect />
         <button type="button" onClick={fit}>Fit</button>
         <button type="button" onClick={() => { setZoom(1); setPan({x: 0, y: 0}); }}>100%</button>
         <button type="button" title="Forget moved positions" onClick={() => savePositions({})}>Auto layout</button>
@@ -443,6 +447,7 @@ export default (props: ErDiagramPropsInterface) => {
                 height={box.height}
                 hovered={hovered === table.tableName}
                 linkMode={linkMode}
+                labelMode={labelMode}
                 selectedColumn={linkSource?.table === table.tableName ? linkSource.column : null}
                 handlers={tableHandlers}
               />

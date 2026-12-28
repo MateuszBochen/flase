@@ -3,6 +3,17 @@
 All notable changes of Flase are documented here. Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/). A `v*` tag publishes the Docker image of the version.
 
+## [0.15.0] - 2026-12-28
+
+### Added
+- **Comments of columns in ER diagram and query builder** - "Columns" in toolbar shows columns by name, by their comment in
+  database or both, also of views and materialized views; tooltip of column has its name, type and the whole comment.
+  Columns without comment are shown by name, generated SQL uses names always, exported SVG has the chosen texts
+  ([#25](https://github.com/MateuszBochen/flase/issues/25))
+
+### Fixed
+- **Enter in filter of tables** - Enter pressed right after typing sometimes did not open the highlighted table
+
 ## [0.14.1] - 2026-12-23
 
 ### Fixed

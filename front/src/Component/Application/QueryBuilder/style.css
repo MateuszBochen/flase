@@ -308,6 +308,14 @@
   color: var(--primary);
 }
 
+.cmp-query-builder .qb-box.with-comments .qb-type {
+  max-width: 25%;
+}
+
+.cmp-query-builder .qb-field {
+  max-width: 300px;
+}
+
 /* grid and sql */
 .cmp-query-builder .qb-bottom {
   display: flex;

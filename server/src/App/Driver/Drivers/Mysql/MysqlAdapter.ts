@@ -353,7 +353,7 @@ class MysqlAdapter implements DriverInterface {
   private async structureOfDatabase(databaseName: string): Promise<Map<string, {columns: ColumnInterface[], primary: Set<string>}>> {
     const [columnRows, keyRows, isMariaDb] = await Promise.all([
       this.queryRows(
-        'SELECT `TABLE_NAME`, `COLUMN_NAME`, `COLUMN_TYPE`, `IS_NULLABLE`, `COLUMN_KEY`, `COLUMN_DEFAULT`, `EXTRA`'
+        'SELECT `TABLE_NAME`, `COLUMN_NAME`, `COLUMN_TYPE`, `IS_NULLABLE`, `COLUMN_KEY`, `COLUMN_DEFAULT`, `EXTRA`, `COLUMN_COMMENT`'
         + ' FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = ? ORDER BY `TABLE_NAME`, `ORDINAL_POSITION`',
         [databaseName],
       ),
@@ -386,6 +386,7 @@ class MysqlAdapter implements DriverInterface {
         Key: row.COLUMN_KEY,
         Default: MysqlAdapter.showColumnsDefault(row.COLUMN_DEFAULT, isMariaDb),
         Extra: row.EXTRA,
+        Comment: row.COLUMN_COMMENT,
       }, table.references));
     });
     return tables;
@@ -433,7 +434,7 @@ class MysqlAdapter implements DriverInterface {
     });
   }
 
-  /** column of the table from a row of SHOW COLUMNS */
+  /** column of the table from a row of SHOW COLUMNS (Comment only when it was loaded) */
   private toColumn(databaseName: string, selectFromType: SelectFromType, column: any, references: ReferenceTableInterface[]): ColumnInterface {
     const type = `${column.Type}`;
     return {
@@ -445,6 +446,7 @@ class MysqlAdapter implements DriverInterface {
       orgName: column.Field,
       type,
       enumValues: MysqlAdapter.parseEnumValues(type),
+      comment: column.Comment || undefined,
       editable: MysqlAdapter.isEditableType(type) && !/\b(VIRTUAL|STORED) GENERATED\b/i.test(column.Extra || ''),
       nullable: column.Null === 'YES',
       primaryKey: column.Key === 'PRI',

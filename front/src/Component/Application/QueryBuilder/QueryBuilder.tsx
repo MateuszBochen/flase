@@ -20,6 +20,8 @@ import openConsole from '../../DatabaseOperations/openConsole';
 import useDatabaseOperation from '../../DatabaseOperations/useDatabaseOperation';
 import CreateViewPopup from '../../DatabaseOperations/CreateViewPopup';
 import buildSql, {AGGREGATES, JoinKindType, OPERATORS, QbColumnInterface, QbJoinInterface, QbStateInterface, QbTableInterface} from './buildSql';
+import {columnLabel, columnTitle, useColumnLabelMode} from '../../../Library/Table/ColumnLabels';
+import ColumnLabelSelect from '../../../UI/ColumnLabelSelect/ColumnLabelSelect';
 import './style.css';
 
 export interface QueryBuilderPropsInterface extends ApplicationInterface {
@@ -28,6 +30,10 @@ export interface QueryBuilderPropsInterface extends ApplicationInterface {
 }
 
 const BOX_WIDTH = 210;
+/** with comments - still narrower than distance of tables placed next to each other */
+const BOX_WIDTH_WITH_COMMENTS = 262;
+/** options of select cannot be cut by style */
+const MAX_OPTION_COMMENT = 60;
 const HEADER = 26;
 const ROW = 20;
 const EMPTY: QbStateInterface = {tables: [], joins: [], columns: [], distinct: false, limit: '100'};
@@ -46,6 +52,8 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
   const connection = useConnectionSettings(props.connection);
   const driver = DriverFactory.getDriver(props.connection);
   const theme = useTheme();
+  const labelMode = useColumnLabelMode();
+  const boxWidth = labelMode === 'name' ? BOX_WIDTH : BOX_WIDTH_WITH_COMMENTS;
   const tabId = props.tabId || `query-builder:${props.database}`;
   const tableManager = TableManager.getInstance();
   const listTables = () => tableManager.getTablesListForDatabase(props.connection, {name: props.database}).filter((table) => !table.preload);
@@ -191,9 +199,9 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
     const y1 = rowY(join.left.alias, join.left.column);
     const y2 = rowY(join.right.alias, join.right.column);
     if (!left || !right || y1 === null || y2 === null) return null;
-    const leftOfRight = left.x + BOX_WIDTH / 2 < right.x + BOX_WIDTH / 2;
-    const x1 = leftOfRight ? left.x + BOX_WIDTH : left.x;
-    const x2 = leftOfRight ? right.x : right.x + BOX_WIDTH;
+    const leftOfRight = left.x < right.x;
+    const x1 = leftOfRight ? left.x + boxWidth : left.x;
+    const x2 = leftOfRight ? right.x : right.x + boxWidth;
     const bend = Math.max(40, Math.abs(x2 - x1) / 2);
     return `M ${x1} ${y1} C ${x1 + (leftOfRight ? bend : -bend)} ${y1}, ${x2 + (leftOfRight ? -bend : bend)} ${y2}, ${x2} ${y2}`;
   };
@@ -210,7 +218,11 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
   };
 
   const copySql = () => sql && navigator.clipboard?.writeText(`${sql};`).then(() => toast.success('SQL copied')).catch(() => toast.error('Unable to copy'));
-  const fields = state.tables.flatMap((table) => ['*', ...columnsOf(table.table)].map((column) => ({alias: table.alias, column})));
+  const fields = state.tables.flatMap((table) => [
+    {alias: table.alias, column: '*', label: '*', title: ''},
+    ...(infoOf(table.table)?.columns || []).map((column) => (
+      {alias: table.alias, column: column.name, label: columnLabel(column, labelMode, MAX_OPTION_COMMENT), title: columnTitle(column)})),
+  ]);
   const shownTables = tables.filter((table) => !filter.trim() || table.tableName.toLowerCase().includes(filter.trim().toLowerCase()));
   const isSelected = (alias: string, column: string) => state.columns.some((item) => item.alias === alias && item.column === column);
 
@@ -220,6 +232,7 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
         <span className="qb-title"><FontAwesomeIcon icon={faWandMagicSparkles} /> Query builder · {props.database}</span>
         <label className="checkbox"><input type="checkbox" checked={state.distinct} onChange={(event) => update((previous) => ({...previous, distinct: event.target.checked}))} />DISTINCT</label>
         <label>LIMIT <input className="qb-limit" value={state.limit} onChange={(event) => update((previous) => ({...previous, limit: event.target.value.replace(/\D/g, '')}))} aria-label="Limit" /></label>
+        <ColumnLabelSelect />
         <span className="qb-spacer" />
         <button type="button" className="primary" disabled={!sql} onClick={() => openConsole(props.connection, props.database, {sql: `${sql};`, autoRun: true, tabName: 'query builder'})} title="Execute in SQL console">
           <FontAwesomeIcon icon={faPlay} /> Run
@@ -287,11 +300,11 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
                 {drag?.kind === 'link' && (() => {
                   const table = state.tables.find((item) => item.alias === drag.alias);
                   const y = rowY(drag.alias, drag.column);
-                  return table && y !== null && <line x1={table.x + BOX_WIDTH} y1={y} x2={drag.x} y2={drag.y} className="qb-join linking" />;
+                  return table && y !== null && <line x1={table.x + boxWidth} y1={y} x2={drag.x} y2={drag.y} className="qb-join linking" />;
                 })()}
               </svg>
               {state.tables.map((table) => (
-                <div key={table.alias} className="qb-box" style={{left: table.x, top: table.y, width: BOX_WIDTH}} data-alias={table.alias}>
+                <div key={table.alias} className={`qb-box ${labelMode === 'name' ? '' : 'with-comments'}`} style={{left: table.x, top: table.y, width: boxWidth}} data-alias={table.alias}>
                   <div
                     className="qb-box-header"
                     onMouseDown={(event) => {
@@ -314,11 +327,11 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
                         onMouseUp={() => onColumnMouseUp(table.alias, column)}
                         data-column={`${table.alias}.${column}`}
                       >
-                        <label>
+                        <label title={info && columnTitle(info)}>
                           <input type="checkbox" checked={isSelected(table.alias, column)} onChange={() => toggleColumn(table.alias, column)} aria-label={`${table.alias}.${column}`} />
-                          <span className={info?.primaryKey ? 'pk' : info?.reference ? 'fk' : ''}>{column === '*' ? '* all columns' : column}</span>
+                          <span className={info?.primaryKey ? 'pk' : info?.reference ? 'fk' : ''}>{column === '*' ? '* all columns' : info ? columnLabel(info, labelMode) : column}</span>
                         </label>
-                        {info && <span className="qb-type">{info.type}</span>}
+                        {info && <span className="qb-type" title={info.type}>{info.type}</span>}
                         {column !== '*' && (
                           <span
                             className="qb-handle"
@@ -349,6 +362,8 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
                     <tr key={column.id}>
                       <td>
                         <select
+                          className="qb-field"
+                          title={fields.find((item) => item.alias === column.alias && item.column === column.column)?.title}
                           value={`${column.alias}.${column.column}`}
                           onChange={(event) => {
                             const field = fields.find((item) => `${item.alias}.${item.column}` === event.target.value);
@@ -356,7 +371,7 @@ const QueryBuilder = (props: QueryBuilderPropsInterface) => {
                           }}
                           aria-label={`Column ${index + 1}`}
                         >
-                          {fields.map((field) => <option key={`${field.alias}.${field.column}`} value={`${field.alias}.${field.column}`}>{field.alias}.{field.column}</option>)}
+                          {fields.map((field) => <option key={`${field.alias}.${field.column}`} value={`${field.alias}.${field.column}`} title={field.title}>{field.alias}.{field.label}</option>)}
                         </select>
                       </td>
                       <td><input value={column.as} onChange={(event) => updateColumn(column.id, {as: event.target.value})} aria-label={`Alias ${index + 1}`} /></td>

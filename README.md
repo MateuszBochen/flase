@@ -95,6 +95,7 @@ import and export dumps, draw ER diagrams and manage users - all from one self-h
 ### More
 - **Visual query builder** - tables and joins on canvas, columns with filters, sort and aggregates, live SQL
 - **ER diagram** of a database with movable layout, SVG export and drawing of relations (foreign keys)
+- **Comments of columns** in ER diagram and query builder - columns shown by name, comment or both
 - **Schema compare** - differences of two databases (also on other servers) and migration script of target
 - **Users and privileges** - accounts, roles and GRANTs of MySQL, MariaDB and PostgreSQL
 - Processlist with kill of queries, search across all tables of a database
