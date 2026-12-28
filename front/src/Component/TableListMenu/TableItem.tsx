@@ -4,6 +4,8 @@ import TabInterface from '../ApplicationRenderer/Interface/TabInterface';
 import TableRecords from '../Application/TableRecords/TableRecords';
 import TableRecordsPropsInterface from '../Application/TableRecords/Interface/TableRecordsPropsInterface';
 import {useEffect, useRef} from 'react';
+import {FontAwesomeIcon} from '@fortawesome/react-fontawesome';
+import {faEye} from '@fortawesome/free-solid-svg-icons';
 import {useRevealTarget} from '../../Library/Sidebar/RevealActiveTab';
 
 /** highlighted - chosen by arrows, open-in-tab - used by some tab, active-in-tab - used by the current tab */
@@ -58,6 +60,11 @@ export default (props: TableItemPropsInterface) => {
         tab={tab}
       >
         {props.table.tableName}
+        {props.table.view && (
+          <span className="table-list-view" title={props.table.view === 'materialized' ? 'Materialized view' : 'View'}>
+            <FontAwesomeIcon icon={faEye} />
+          </span>
+        )}
       </TabOpener>
     </li>
   );

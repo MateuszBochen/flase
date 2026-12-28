@@ -39,6 +39,9 @@ class ReadOnlyGuard {
       case CommandType.FIND_REPLACE:
         // preview of SQL is allowed
         return payload.dryRun ? null : 'Connection is read only - changes are not allowed';
+      case CommandType.SAVE_RELATION:
+      case CommandType.DELETE_RELATION:
+        return 'Connection is read only - shared relations cannot be changed';
       case CommandType.KILL_PROCESS:
         return 'Connection is read only - processes cannot be stopped';
       case CommandType.CREATE_TRANSFER:

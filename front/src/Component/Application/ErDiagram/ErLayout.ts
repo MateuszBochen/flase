@@ -1,4 +1,7 @@
 import TableInformationInterface from '../../../Library/Table/Interface/TableInformationInterface';
+import ColumnInterface from '../../../Library/Table/Interface/ColumnInterface';
+import {VirtualRelationInterface} from '../../../Library/Relations/Relations';
+import {columnLabel, ColumnLabelModeType, textCells} from '../../../Library/Table/ColumnLabels';
 
 export const HEADER_HEIGHT = 26;
 export const ROW_HEIGHT = 18;
@@ -11,16 +14,31 @@ const MAX_COLUMN_HEIGHT = 1400;
 export type BoxType = {x: number, y: number, width: number, height: number};
 
 /** one relation line - column of table points to column of referenced table */
-export type RelationType = {from: string, fromColumn: string, to: string, toColumn: string, constraint?: string};
+export type RelationType = {
+  from: string,
+  fromColumn: string,
+  to: string,
+  toColumn: string,
+  constraint?: string,
+  /** line is not a foreign key */
+  virtual?: VirtualRelationInterface,
+};
 
 export const tableHeight = (table: TableInformationInterface): number => HEADER_HEIGHT + Math.max(1, table.columns.length) * ROW_HEIGHT + 6;
 
-export const tableWidth = (table: TableInformationInterface): number => {
+/** longer comment is cut, the whole one is in tooltip */
+const MAX_COMMENT_CELLS = 40;
+const MAX_WIDTH = 380;
+const MAX_WIDTH_WITH_COMMENTS = 620;
+
+export const erColumnLabel = (column: ColumnInterface, mode: ColumnLabelModeType): string => columnLabel(column, mode, MAX_COMMENT_CELLS);
+
+export const tableWidth = (table: TableInformationInterface, mode: ColumnLabelModeType): number => {
   const longest = Math.max(
     table.tableName.length + 2,
-    ...table.columns.map((column) => column.name.length + (column.type || '').length + 6),
+    ...table.columns.map((column) => textCells(erColumnLabel(column, mode)) + (column.type || '').length + 6),
   );
-  return Math.min(380, Math.max(150, longest * CHAR_WIDTH + 16));
+  return Math.min(mode === 'name' ? MAX_WIDTH : MAX_WIDTH_WITH_COMMENTS, Math.max(150, longest * CHAR_WIDTH + 16));
 };
 
 /** foreign keys of tables in diagram (references to other databases are left out) */
@@ -37,11 +55,19 @@ export const relationsOf = (tables: TableInformationInterface[]): RelationType[]
     })));
 };
 
+/** virtual relations of tables in diagram - one line for every pair of columns */
+export const virtualRelationsOf = (tables: TableInformationInterface[], relations: VirtualRelationInterface[]): RelationType[] => {
+  if (!relations.length) return [];
+  const names = new Set(tables.map((table) => table.tableName));
+  return relations.filter((relation) => names.has(relation.from) && names.has(relation.to))
+    .flatMap((relation) => relation.columns.map((pair) => ({from: relation.from, fromColumn: pair.from, to: relation.to, toColumn: pair.to, virtual: relation})));
+};
+
 /**
  * Layered layout - referenced tables are left of tables pointing to them.
  * Tables without any relation are placed in grid after related ones.
  */
-export const autoLayout = (tables: TableInformationInterface[], relations: RelationType[]): {[table: string]: BoxType} => {
+export const autoLayout = (tables: TableInformationInterface[], relations: RelationType[], mode: ColumnLabelModeType): {[table: string]: BoxType} => {
   // referenced tables of each table - relations are not searched again for every table (thousands of tables)
   const referencedBy = new Map<string, string[]>();
   relations.forEach((relation) => {
@@ -94,7 +120,7 @@ export const autoLayout = (tables: TableInformationInterface[], relations: Relat
         y = 20;
         columnWidth = 0;
       }
-      const width = tableWidth(table);
+      const width = tableWidth(table, mode);
       boxes[table.tableName] = {x, y, width, height};
       y += height + TABLE_GAP;
       columnWidth = Math.max(columnWidth, width);
@@ -110,7 +136,7 @@ export const autoLayout = (tables: TableInformationInterface[], relations: Relat
     const row = isolated.slice(index, index + perRow);
     let rowX = startX;
     row.forEach((table) => {
-      const width = tableWidth(table);
+      const width = tableWidth(table, mode);
       boxes[table.tableName] = {x: rowX, y: rowY, width, height: tableHeight(table)};
       rowX += width + TABLE_GAP;
     });

@@ -1,7 +1,7 @@
 # Production image of Flase: built application served by Flase server, one port (3001).
 #   docker build -f docker/production/Dockerfile -t flase .   (--build-arg FLASE_VERSION=1.2.3 shows version)
 #   docker run -p 3001:3001 flase
-# Configuration: JWT_SECRET (random when missing), FLASE_CONNECTIONS, FLASE_ALLOW_CUSTOM_CONNECTIONS, FLASE_CERT_DIR, FLASE_SSH_KEY_DIR,
+# Configuration: JWT_SECRET (random when missing), FLASE_CONNECTIONS, FLASE_ALLOW_CUSTOM_CONNECTIONS, FLASE_CERT_DIR, FLASE_SSH_KEY_DIR, FLASE_DATA_DIR,
 # IDLE_CONNECTION_RELEASE_SECONDS, JWT_TOKEN_EXPIRE, PORT
 
 # Alpine of the node image and of the runtime image must be the same (node binary is copied to the runtime image)
@@ -42,7 +42,8 @@ ENV NODE_ENV=production PORT=3001 FLASE_FRONT_DIR=/app/public FLASE_CERT_DIR=/ap
 WORKDIR /app
 # CA / client certificates of database TLS (sslrootcert, sslcert, sslkey of DSN) and private keys of SSH tunnels
 # (FLASE_SSH_KEY_DIR, default the same directory) - mount: -v ./certs:/app/certs:ro
-RUN mkdir -p /app/certs && chown node:node /app/certs
+# /app/data - shared virtual relations, used with: -e FLASE_DATA_DIR=/app/data -v flase_data:/app/data
+RUN mkdir -p /app/certs /app/data && chown node:node /app/certs /app/data
 COPY --from=server --chown=node:node /build/server/node_modules ./node_modules
 COPY --from=server --chown=node:node /build/server/dist ./dist
 COPY --from=server --chown=node:node /build/server/package.json ./package.json

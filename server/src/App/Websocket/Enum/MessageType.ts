@@ -51,6 +51,7 @@ enum MessageType {
   BINARY_VALUE = 'BINARY_VALUE',
   CATALOGS = 'CATALOGS',
   SCHEMA_COMPARE = 'SCHEMA_COMPARE',
+  RELATIONS = 'RELATIONS',
 }
 
 export default MessageType;

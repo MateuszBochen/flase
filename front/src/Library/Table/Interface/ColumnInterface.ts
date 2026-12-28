@@ -16,6 +16,8 @@ interface ColumnInterface {
     /** database type, e.g. varchar(191), int unsigned, enum('a','b') */
     type?: string;
     enumValues?: string[];
+    /** comment of column in database */
+    comment?: string;
     /** value can be changed by row editing */
     editable?: boolean;
     nullable: boolean;

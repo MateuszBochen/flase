@@ -29,6 +29,11 @@ class Settings {
     return process.env.FLASE_SSH_KEY_DIR || Settings.getCertDirectory();
   }
 
+  /** files of Flase itself (shared relations) - nothing is stored on server when it is not set */
+  public static getDataDirectory(): string | null {
+    return process.env.FLASE_DATA_DIR || null;
+  }
+
   /** built front (index.html and assets) served by this server - production image */
   public static getFrontDirectory(): string | null {
     return process.env.FLASE_FRONT_DIR || null;

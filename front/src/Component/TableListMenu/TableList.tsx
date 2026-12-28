@@ -112,10 +112,11 @@ export default (props: TableListPropsInterface) => {
 
   const filtered = useMemo(() => state.filter((tableItem) => compare(tableItem.tableName, filter)), [state, filter, compare]);
 
-  // typed filter chooses the first table, Enter opens it at once
-  useEffect(() => {
-    setHighlighted(filter ? 0 : -1);
-  }, [filter]);
+  /** typed filter chooses the first table - in the same render, Enter pressed right after typing opens it */
+  const onFilterChange = (value: string) => {
+    setFilter(value.toLowerCase());
+    setHighlighted(value ? 0 : -1);
+  };
 
   /** arrows choose table, Enter opens it, Shift+Enter in new tab shown at once, Ctrl+Enter in new tab in background, Escape clears filter */
   const onFilterKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -155,7 +156,7 @@ export default (props: TableListPropsInterface) => {
             className="form-control"
             value={filter}
             placeholder="Filter tables…"
-            onChange={(e) => setFilter(e.target.value.toLowerCase())}
+            onChange={(e) => onFilterChange(e.target.value)}
             onKeyDown={onFilterKeyDown}
           />
           <TabOpener<DatabaseOverviewPropsInterface>

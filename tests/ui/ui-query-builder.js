@@ -137,6 +137,9 @@ const check = (name, ok, info = '') => {
   // create view
   await openTab('Query builder: shop');
   await qb.getByRole('button', {name: 'Create view…'}).click();
+  // popup is inside of the builder - style of its toolbar buttons must not be used
+  const buttonStyle = await popup().getByRole('button', {name: 'Cancel'}).evaluate((button) => [getComputedStyle(button).height, getComputedStyle(button).borderTopWidth].join());
+  check('buttons of popup have own style', buttonStyle === '26px,0px', buttonStyle);
   await popup().getByLabel('View name').fill('v_city_orders');
   await popup().getByRole('button', {name: 'Preview SQL'}).click();
   await page.waitForTimeout(600);

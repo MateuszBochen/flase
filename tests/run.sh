@@ -39,9 +39,40 @@ reset_data() {
   docker exec -i flase_postgres psql -q -U flase -d shop -v ON_ERROR_STOP=1 < "$TESTS/fixtures/postgres.sql" 2>&1 | grep -v NOTICE
 }
 
+# tables without foreign key and users: rel_reader only reads, rel_table changes structure of rel_a, rel_role the same by role
+relation_data() {
+  local tables="CREATE TABLE rel_b (id INT, code VARCHAR(10), title VARCHAR(20), PRIMARY KEY (id, code));
+    CREATE TABLE rel_a (id INT PRIMARY KEY, b_id INT, b_code VARCHAR(10), other_id INT);
+    INSERT INTO rel_b VALUES (1, 'x', 'first'), (1, 'y', 'second'); INSERT INTO rel_a VALUES (1, 1, 'x', 1), (2, 1, 'y', 1);
+    CREATE VIEW rel_view AS SELECT id, b_id, b_code FROM rel_a;"
+  for db in "flase_mariadb mariadb" "flase_mysql mysql"; do
+    docker exec ${db% *} ${db#* } -uroot -proot shop -e "$tables
+      CREATE ROLE rel_group; GRANT SELECT, ALTER ON shop.rel_a TO rel_group; GRANT SELECT ON shop.rel_b TO rel_group;
+      CREATE USER rel_reader IDENTIFIED BY 'relpass'; GRANT SELECT ON shop.* TO rel_reader;
+      CREATE USER rel_table IDENTIFIED BY 'relpass'; GRANT SELECT, ALTER ON shop.rel_a TO rel_table; GRANT SELECT ON shop.rel_b TO rel_table;
+      CREATE USER rel_role IDENTIFIED BY 'relpass'; GRANT rel_group TO rel_role;
+      $([ "${db#* }" = mysql ] && echo "SET DEFAULT ROLE ALL TO rel_role" || echo "SET DEFAULT ROLE rel_group FOR rel_role");" 2>&1 | grep -v "Using a password"
+  done
+  docker exec flase_postgres psql -q -U flase -d shop -v ON_ERROR_STOP=1 -c "$tables
+    CREATE ROLE rel_group; CREATE ROLE rel_reader LOGIN PASSWORD 'relpass'; CREATE ROLE rel_table LOGIN PASSWORD 'relpass'; CREATE ROLE rel_role LOGIN PASSWORD 'relpass';
+    GRANT rel_group TO rel_role; GRANT rel_group TO rel_table; GRANT USAGE ON SCHEMA public TO rel_group, rel_reader;
+    ALTER TABLE rel_a OWNER TO rel_group; GRANT SELECT ON rel_b TO rel_group; GRANT SELECT ON rel_a, rel_b, rel_view TO rel_reader;"
+}
+
+relation_cleanup() {
+  for db in "flase_mariadb mariadb" "flase_mysql mysql"; do
+    docker exec ${db% *} ${db#* } -uroot -proot shop -e "DROP VIEW IF EXISTS rel_view; DROP TABLE IF EXISTS rel_a, rel_b;
+      DROP USER IF EXISTS rel_reader, rel_table, rel_role; DROP ROLE IF EXISTS rel_group;" 2>/dev/null
+  done
+  docker exec flase_postgres psql -q -U flase -d shop -c "DROP VIEW IF EXISTS rel_view; DROP TABLE IF EXISTS rel_a, rel_b;" \
+    -c "DO \$\$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ('rel_reader', 'rel_table', 'rel_role', 'rel_group') LOOP
+      EXECUTE 'DROP OWNED BY ' || r; EXECUTE 'DROP ROLE ' || r; END LOOP; END \$\$;" 2>&1 | grep -v NOTICE
+}
+
 # extra data some tests expect
 prepare() {
   case "$1" in
+    relation-test.js|ui-relations.js) relation_cleanup; relation_data ;;
     ui-browse.js) docker exec flase_mariadb mariadb -uroot -proot shop -e "UPDATE edit_test SET note = '' WHERE id = 2;" ;;
     ui-test4.js) docker exec flase_mariadb mariadb -uroot -proot shop -e "TRUNCATE edit_test; INSERT INTO edit_test (name) SELECT CONCAT('row ', a.d*100+b.d*10+c.d+1) FROM digits a, digits b, digits c WHERE a.d*100+b.d*10+c.d < 150 ORDER BY a.d*100+b.d*10+c.d;" ;;
     # many databases around shop (without separator - not grouped by prefix)
@@ -65,6 +96,7 @@ prepare() {
 # data of prepare which other tests must not see
 cleanup() {
   case "$1" in
+    relation-test.js|ui-relations.js) relation_cleanup ;;
     ui-table-list-loader.js) docker exec flase_mariadb mariadb -uroot -proot -e "DROP DATABASE IF EXISTS emptylist; REVOKE ALL PRIVILEGES ON emptylist.* FROM 'flase'@'%';" ;;
     ui-sidebar-fold.js) docker exec flase_mariadb mariadb -uroot -proot -e "$(for i in $(seq -w 1 15); do echo "DROP DATABASE IF EXISTS afold$i; DROP DATABASE IF EXISTS zfold$i; REVOKE ALL PRIVILEGES ON afold$i.* FROM 'flase'@'%'; REVOKE ALL PRIVILEGES ON zfold$i.* FROM 'flase'@'%';"; done)" ;;
     schema-compare-test.js|ui-schema-compare.js)
@@ -101,7 +133,11 @@ if [ "$GROUP" = "all" ] || [ "$GROUP" = "server" ]; then
     docker run --rm -v "$ROOT:/repo" -w /repo/server "$NODE_IMAGE" npx ts-node -T ../tests/server/split-test.ts > "$LOGS/split" 2>&1
     report split-test "$LOGS/split"
   fi
-  for test in ws-test count-test edit-test structure-test ddl-test search-test console-test transfer-test release-test pg-test database-test server-test foreign-key-test cell-tools-test hibernate-test catalog-test pool-test crash-test schema-compare-test; do
+  if selected relation-store-test; then
+    docker run --rm -v "$ROOT:/repo" -w /repo/server "$NODE_IMAGE" npx ts-node -T ../tests/server/relation-store-test.ts > "$LOGS/relation-store" 2>&1
+    report relation-store-test "$LOGS/relation-store"
+  fi
+  for test in ws-test count-test edit-test structure-test ddl-test search-test console-test transfer-test release-test pg-test database-test server-test foreign-key-test cell-tools-test hibernate-test catalog-test pool-test crash-test schema-compare-test column-comment-test relation-test; do
     selected "$test" || continue
     reset_data
     prepare "$test.js"
@@ -204,7 +240,7 @@ if [ "$GROUP" = "all" ] || [ "$GROUP" = "ui" ]; then
   # file and arguments
   for test in "ui-test5.js 0" "ui-test.js 0" "ui-test.js 1" "ui-test2.js 0" "ui-test3.js 0" "ui-test4.js 0" "ui-structure.js 0" \
     "ui-ddl.js 0" "ui-browse.js 0" "ui-copy.js 0" "ui-deselect.js 0" "ui-value.js 0" "ui-completion.js 0" "ui-search.js 0" \
-    "ui-console.js 0" "ui-transfer.js 0" "ui-postgres.js" "ui-edit-popup.js" "ui-column-resize.js" "ui-new-connection.js" "ui-sidebar.js" "ui-predefined.js" "ui-restore.js" "ui-multi-window.js" "ui-multi-connections.js" "ui-tab-drag.js" "ui-password.js" "ui-connection-edit.js" "ui-ssh.js" "ui-database.js" "ui-database-groups.js" "ui-server.js" "ui-query-builder.js" "ui-export-chart.js" "ui-display.js" "ui-catalogs.js" "ui-save-shortcut.js" "ui-row-identity.js mariadb" "ui-row-identity.js postgres" "ui-table-filter.js" "ui-multi-sort.js mariadb" "ui-multi-sort.js postgres" "ui-open-tables.js" "ui-sidebar-height.js" "ui-robustness.js" "ui-blob-download.js mariadb" "ui-blob-download.js postgres" "ui-binary-edit.js mariadb" "ui-binary-edit.js postgres" "ui-connection-state.js" "ui-uuid.js mariadb" "ui-uuid.js mysql" "ui-uuid.js postgres" "ui-perf.js mysql" "ui-perf.js postgres" "ui-long-text.js" "ui-count.js" "ui-sidebar-fold.js" "ui-table-list-loader.js" "ui-timing-hidden.js" "ui-sql-tools.js mariadb" "ui-sql-tools.js mysql" "ui-sql-tools.js postgres" "ui-console-edit.js mariadb" "ui-console-edit.js mysql" "ui-console-edit.js postgres" "ui-console-labels.js mariadb" "ui-console-labels.js mysql" "ui-console-labels.js postgres" "ui-schema-compare.js" "ui-session-expired.js" "ui-reveal-tab.js"; do
+    "ui-console.js 0" "ui-transfer.js 0" "ui-postgres.js" "ui-edit-popup.js" "ui-column-resize.js" "ui-new-connection.js" "ui-sidebar.js" "ui-predefined.js" "ui-restore.js" "ui-multi-window.js" "ui-multi-connections.js" "ui-tab-drag.js" "ui-password.js" "ui-connection-edit.js" "ui-ssh.js" "ui-database.js" "ui-database-groups.js" "ui-server.js" "ui-query-builder.js" "ui-column-comments.js mariadb" "ui-column-comments.js mysql" "ui-column-comments.js postgres" "ui-relations.js mariadb" "ui-relations.js mysql" "ui-relations.js postgres" "ui-export-chart.js" "ui-display.js" "ui-catalogs.js" "ui-save-shortcut.js" "ui-row-identity.js mariadb" "ui-row-identity.js postgres" "ui-table-filter.js" "ui-multi-sort.js mariadb" "ui-multi-sort.js postgres" "ui-open-tables.js" "ui-sidebar-height.js" "ui-robustness.js" "ui-blob-download.js mariadb" "ui-blob-download.js postgres" "ui-binary-edit.js mariadb" "ui-binary-edit.js postgres" "ui-connection-state.js" "ui-uuid.js mariadb" "ui-uuid.js mysql" "ui-uuid.js postgres" "ui-perf.js mysql" "ui-perf.js postgres" "ui-long-text.js" "ui-count.js" "ui-sidebar-fold.js" "ui-table-list-loader.js" "ui-timing-hidden.js" "ui-sql-tools.js mariadb" "ui-sql-tools.js mysql" "ui-sql-tools.js postgres" "ui-console-edit.js mariadb" "ui-console-edit.js mysql" "ui-console-edit.js postgres" "ui-console-labels.js mariadb" "ui-console-labels.js mysql" "ui-console-labels.js postgres" "ui-schema-compare.js" "ui-session-expired.js" "ui-reveal-tab.js"; do
     file="${test%% *}"
     selected "$file" || continue
     reset_data

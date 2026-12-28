@@ -1,6 +1,7 @@
 import React, {memo} from 'react';
 import TableInformationInterface from '../../../Library/Table/Interface/TableInformationInterface';
-import {HEADER_HEIGHT, ROW_HEIGHT} from './ErLayout';
+import {columnTitle, ColumnLabelModeType} from '../../../Library/Table/ColumnLabels';
+import {erColumnLabel, HEADER_HEIGHT, ROW_HEIGHT} from './ErLayout';
 
 /** callbacks of diagram - the same object for whole life of diagram, so memoized tables are not re-rendered by them */
 export interface ErTableHandlersInterface {
@@ -18,6 +19,7 @@ interface ErTablePropsInterface {
   height: number;
   hovered: boolean;
   linkMode: boolean;
+  labelMode: ColumnLabelModeType;
   /** column chosen as start of new relation in this table */
   selectedColumn: string | null;
   handlers: ErTableHandlersInterface;
@@ -46,6 +48,7 @@ export default memo((props: ErTablePropsInterface) => {
           data-column={`${table.tableName}.${column.name}`}
           onClick={(event) => handlers.onColumnClick(event, table.tableName, column.name)}
         >
+          <title>{columnTitle(column)}</title>
           <rect
             className={`er-column-hit ${props.selectedColumn === column.name ? 'selected' : ''}`}
             x={1}
@@ -53,7 +56,7 @@ export default memo((props: ErTablePropsInterface) => {
             height={ROW_HEIGHT}
           />
           <text className={column.primaryKey ? 'er-pk' : column.reference ? 'er-fk' : 'er-column'} x={8} y={13}>
-            {column.primaryKey ? '🔑 ' : column.reference ? '↗ ' : '   '}{column.name}{column.nullable ? '' : ' *'}
+            {column.primaryKey ? '🔑 ' : column.reference ? '↗ ' : '   '}{erColumnLabel(column, props.labelMode)}{column.nullable ? '' : ' *'}
           </text>
           <text className="er-type" x={props.width - 8} y={13} textAnchor="end">{column.type}</text>
         </g>

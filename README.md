@@ -95,6 +95,9 @@ import and export dumps, draw ER diagrams and manage users - all from one self-h
 ### More
 - **Visual query builder** - tables and joins on canvas, columns with filters, sort and aggregates, live SQL
 - **ER diagram** of a database with movable layout, SVG export and drawing of relations (foreign keys)
+- **Virtual relations** - relations of tables and views without a foreign key, drawn in ER diagram and used for joins of
+  query builder; own ones in the browser or [shared](#shared-virtual-relations) by all users of the database
+- **Comments of columns** in ER diagram and query builder - columns shown by name, comment or both
 - **Schema compare** - differences of two databases (also on other servers) and migration script of target
 - **Users and privileges** - accounts, roles and GRANTs of MySQL, MariaDB and PostgreSQL
 - Processlist with kill of queries, search across all tables of a database
@@ -238,11 +241,28 @@ the fingerprint to the log of the server and to the user.
 | `FLASE_ALLOW_CUSTOM_CONNECTIONS` | `true` | `false` = users can use only predefined connections |
 | `FLASE_CERT_DIR` | `/app/certs` | Directory of CA / client certificates for TLS of database connections |
 | `FLASE_SSH_KEY_DIR` | `FLASE_CERT_DIR` | Directory of private keys of SSH tunnels (`keyFile`) |
+| `FLASE_DATA_DIR` | - | Directory of files stored by Flase ([shared virtual relations](#shared-virtual-relations)), nothing is stored on the server without it |
 | `FLASE_CONNECT_TIMEOUT_SECONDS` | `10` | Login to an unreachable database server fails after this time |
 | `FLASE_UPLOAD_DIR` | system temp directory | Uploaded import file is kept here while it is imported (as large as the file, deleted at the end) |
 
 Predefined connections are resolved by the server: the address is never taken from the browser and `readOnly`
 is enforced for the whole session. Credentials written in a predefined DSN are never sent to the browser.
+
+### Shared virtual relations
+
+Virtual relations are saved in the browser. To share them between users, give Flase a directory on a volume
+(`/app/data` of the image is writable for its user):
+
+```bash
+docker run -d --name flase -p 3001:3001 -e JWT_SECRET=$(openssl rand -hex 32) \
+  -e FLASE_DATA_DIR=/app/data -v flase_data:/app/data backen/flase:latest
+```
+
+They are in `relations.json` by address of the database, so everybody who logs in to the same address sees them (a host
+name and its IP address are two different addresses). There are no extra accounts or roles: shared relations of a table are
+changed by users who can change its structure in the database - `ALTER` privilege in MySQL / MariaDB, owner of the table or
+view in PostgreSQL. Users of a read only connection only read them.
+One running instance of Flase should use the directory.
 
 The browser of the user needs access to `cdn.jsdelivr.net` (SQL editor), Google Fonts and `tile.openstreetmap.org`
 (background of maps, optional); the database is accessed only

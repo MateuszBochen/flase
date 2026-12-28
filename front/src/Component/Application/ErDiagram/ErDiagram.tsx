@@ -1,3 +1,5 @@
+import toast from 'react-hot-toast';
+import {v4 as uuidv4} from 'uuid';
 import React, {memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import ApplicationInterface from '../ApplicationInterface';
 import ConnectionDataInterface from '../../../Library/Connection/Interface/ConnectionDataInterface';
@@ -8,7 +10,7 @@ import TableInformationInterface from '../../../Library/Table/Interface/TableInf
 import NewTabComponentWasSelected from '../../ApplicationRenderer/Event/NewTabComponentWasSelected';
 import TableRecords from '../TableRecords/TableRecords';
 import TableRecordsPropsInterface from '../TableRecords/Interface/TableRecordsPropsInterface';
-import {autoLayout, BoxType, HEADER_HEIGHT, relationsOf, RelationType, ROW_HEIGHT} from './ErLayout';
+import {autoLayout, BoxType, HEADER_HEIGHT, relationsOf, RelationType, ROW_HEIGHT, virtualRelationsOf} from './ErLayout';
 import ContextMenu, {ContextMenuItem} from '../../../UI/ContextMenu/ContextMenu';
 import useConnectionSettings from '../../../Library/Connection/useConnectionSettings';
 import useStructureChange from '../TableRecords/Structure/useStructureChange';
@@ -17,6 +19,11 @@ import ForeignKeyForm from '../TableRecords/Structure/ForeignKeyForm';
 import openTableTab from '../TableRecords/openTableTab';
 import '../TableRecords/Structure/style.css';
 import ErTable, {ErTableHandlersInterface} from './ErTable';
+import {useColumnLabelMode} from '../../../Library/Table/ColumnLabels';
+import ColumnLabelSelect from '../../../UI/ColumnLabelSelect/ColumnLabelSelect';
+import VirtualRelationForm from './VirtualRelationForm';
+import ConfirmPopup from '../../../UI/Popup/ConfirmPopup';
+import Relations, {useRelations, VirtualRelationInterface} from '../../../Library/Relations/Relations';
 import './style.css';
 
 export interface ErDiagramPropsInterface extends ApplicationInterface {
@@ -39,6 +46,11 @@ const VIEWPORT_MARGIN = 300;
 const intersects = (box: BoxType, area: {left: number, top: number, right: number, bottom: number}) =>
   box.x <= area.right && box.x + box.width >= area.left && box.y <= area.bottom && box.y + box.height >= area.top;
 
+const relationTitle = ({from, fromColumn, to, toColumn, constraint, virtual}: RelationType): string => {
+  const note = virtual ? `${virtual.shared ? 'shared' : 'own'} virtual relation${virtual.name ? `: ${virtual.name}` : ''}` : constraint;
+  return `${from}.${fromColumn} → ${to}.${toColumn}${note ? ` (${note})` : ''}`;
+};
+
 /** lines of relations - re-rendered only when tables moved or hovered table changed, not by pan and zoom */
 const ErRelations = memo((props: {
   lines: RelationLineType[],
@@ -52,13 +64,13 @@ const ErRelations = memo((props: {
       {props.lines.map(({relation, path}, index) => (
         <g key={index} onContextMenu={(event) => props.onContextMenu(event, relation)}>
           <path
-            className={`er-relation ${isRelatedToHovered(relation) ? 'highlight' : ''} ${hovered && !isRelatedToHovered(relation) ? 'dimmed' : ''}`}
+            className={`er-relation ${relation.virtual ? 'virtual' : ''} ${isRelatedToHovered(relation) ? 'highlight' : ''} ${hovered && !isRelatedToHovered(relation) ? 'dimmed' : ''}`}
             d={path}
-            markerEnd="url(#er-arrow)"
+            markerEnd={relation.virtual ? 'url(#er-arrow-virtual)' : 'url(#er-arrow)'}
           />
           {/* wide invisible line - easier to hit with mouse */}
           <path className="er-relation-hit" d={path} data-relation={`${relation.from}.${relation.fromColumn}`}>
-            <title>{`${relation.from}.${relation.fromColumn} → ${relation.to}.${relation.toColumn}${relation.constraint ? ` (${relation.constraint})` : ''}`}</title>
+            <title>{relationTitle(relation)}</title>
           </path>
         </g>
       ))}
@@ -101,6 +113,7 @@ export default (props: ErDiagramPropsInterface) => {
   const [pan, setPan] = useState<{x: number, y: number}>({x: 0, y: 0});
   const [zoom, setZoom] = useState<number>(1);
   const [hovered, setHovered] = useState<string | null>(null);
+  const labelMode = useColumnLabelMode();
   const [filter, setFilter] = useState<string>('');
   /** typing in filter does not wait for layout of thousands of tables */
   const deferredFilter = useDeferredValue(filter);
@@ -108,9 +121,13 @@ export default (props: ErDiagramPropsInterface) => {
   const moved = useRef<boolean>(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   /** click on column starts relation, click on column of other table finishes it */
-  const [linkMode, setLinkMode] = useState<boolean>(false);
+  const [linkMode, setLinkMode] = useState<false | 'foreignKey' | 'virtual'>(false);
   const [linkSource, setLinkSource] = useState<{table: string, column: string} | null>(null);
   const [foreignKey, setForeignKey] = useState<{table: string, column: string, referencedTable: string, referencedColumn: string} | null>(null);
+  const {relations: virtualRelations, sharing, editable} = useRelations(props.connection, props.database);
+  const [virtualForm, setVirtualForm] = useState<{relation: VirtualRelationInterface, previous?: VirtualRelationInterface} | null>(null);
+  const [removedShared, setRemovedShared] = useState<VirtualRelationInterface | null>(null);
+  const [virtualBusy, setVirtualBusy] = useState<boolean>(false);
   const [menu, setMenu] = useState<{x: number, y: number, items: ContextMenuItem[]} | null>(null);
   /** table changed by relation form or drop of relation */
   const [changedTable, setChangedTable] = useState<string>('');
@@ -118,6 +135,20 @@ export default (props: ErDiagramPropsInterface) => {
     setForeignKey(null);
     tableManager.askForTableList(props.connection, {name: props.database}, true);
   });
+
+  /** why shared relations of the table cannot be changed by the user, null when they can */
+  const sharingRefused = (table: string): string | null => {
+    if (!sharing) return 'Sharing is not set up on the server of Flase (FLASE_DATA_DIR).';
+    if (connection.readOnly) return 'Relations cannot be shared from read only connection.';
+    return editable.includes(table) ? null : `Relations of ${table} can be shared only by user who can change its structure in the database.`;
+  };
+
+  const changeVirtual = (action: Promise<void>, done: () => void) => {
+    setVirtualBusy(true);
+    action.then(done).catch((e) => toast.error(e?.message || 'Relation was not saved')).finally(() => setVirtualBusy(false));
+  };
+
+  const removeVirtual = (relation: VirtualRelationInterface) => changeVirtual(Relations.remove(props.connection, props.database, relation), () => setRemovedShared(null));
 
   const onColumnClick = (event: React.MouseEvent, table: string, column: string) => {
     if (!linkMode) return;
@@ -127,6 +158,11 @@ export default (props: ErDiagramPropsInterface) => {
     } else if (linkSource.table === table && linkSource.column === column) {
       setLinkSource(null);
     } else {
+      if (linkMode === 'virtual') {
+        setVirtualForm({relation: {id: uuidv4(), from: linkSource.table, to: table, columns: [{from: linkSource.column, to: column}], shared: false}});
+        setLinkSource(null);
+        return;
+      }
       setChangedTable(linkSource.table);
       setForeignKey({table: linkSource.table, column: linkSource.column, referencedTable: table, referencedColumn: column});
       setLinkSource(null);
@@ -136,11 +172,21 @@ export default (props: ErDiagramPropsInterface) => {
   const relationMenu = (event: React.MouseEvent, relation: RelationType) => {
     event.preventDefault();
     event.stopPropagation();
+    const {virtual} = relation;
+    const refused = virtual?.shared ? sharingRefused(virtual.from) : null;
     setMenu({x: event.clientX, y: event.clientY, items: [
       {label: `Open ${relation.from}`, onClick: () => openTableTab(props.connection, {databaseName: props.database, name: relation.from}, {newTab: true})},
       {label: `Open ${relation.to}`, onClick: () => openTableTab(props.connection, {databaseName: props.database, name: relation.to}, {newTab: true})},
       'separator',
-      {
+      ...(virtual ? [
+        {label: 'Edit virtual relation…', disabled: !!refused, onClick: () => setVirtualForm({relation: virtual, previous: virtual})},
+        {
+          label: virtual.shared ? 'Remove shared virtual relation…' : 'Remove virtual relation',
+          danger: true,
+          disabled: !!refused,
+          onClick: () => virtual.shared ? setRemovedShared(virtual) : removeVirtual(virtual),
+        },
+      ] : [{
         label: relation.constraint ? `Drop foreign key ${relation.constraint}…` : 'Drop foreign key…',
         danger: true,
         disabled: !relation.constraint || !!connection.readOnly,
@@ -149,7 +195,7 @@ export default (props: ErDiagramPropsInterface) => {
           // hook is bound to table of the change - request after it was rendered for the table
           setTimeout(() => pendingDrop.current?.(relation.constraint!));
         },
-      },
+      }]),
     ]});
   };
   const pendingDrop = useRef<((name: string) => void) | null>(null);
@@ -166,7 +212,7 @@ export default (props: ErDiagramPropsInterface) => {
     const term = deferredFilter.trim().toLowerCase();
     // matching tables and tables related to them
     const matching = new Set(tables.filter((table) => table.tableName.toLowerCase().includes(term)).map((table) => table.tableName));
-    const relations = relationsOf(tables);
+    const relations = [...relationsOf(tables), ...virtualRelationsOf(tables, virtualRelations)];
     relations.forEach((relation) => {
       if (matching.has(relation.from) || matching.has(relation.to)) {
         matching.add(relation.from);
@@ -174,10 +220,10 @@ export default (props: ErDiagramPropsInterface) => {
       }
     });
     return tables.filter((table) => matching.has(table.tableName));
-  }, [tables, deferredFilter]);
+  }, [tables, virtualRelations, deferredFilter]);
 
-  const relations = useMemo(() => relationsOf(shownTables), [shownTables]);
-  const layout = useMemo(() => autoLayout(shownTables, relations), [shownTables, relations]);
+  const relations = useMemo(() => [...relationsOf(shownTables), ...virtualRelationsOf(shownTables, virtualRelations)], [shownTables, virtualRelations]);
+  const layout = useMemo(() => autoLayout(shownTables, relations, labelMode), [shownTables, relations, labelMode]);
   /** saved position wins over automatic one */
   const boxes = useMemo(() => {
     const result: {[table: string]: BoxType} = {};
@@ -378,7 +424,8 @@ export default (props: ErDiagramPropsInterface) => {
     const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
     style.textContent = `text{font-family:monospace;font-size:12px}.er-table-bg{fill:${computed.getPropertyValue('--er-table-bg') || '#3c3f41'};stroke:#555}`
       + `.er-header{fill:${computed.getPropertyValue('--er-header-bg') || '#4b6eaf'}}.er-title{fill:#fff;font-weight:bold}.er-column{fill:#bbb}.er-type{fill:#888}`
-      + '.er-pk{fill:#ffc66d}.er-fk{fill:#6897bb}.er-relation{fill:none;stroke:#888;stroke-width:1.3}';
+      + '.er-pk{fill:#ffc66d}.er-fk{fill:#6897bb}.er-relation{fill:none;stroke:#888;stroke-width:1.3}'
+      + '.er-relation.virtual{stroke:#c9843b;stroke-dasharray:6 4}.er-relation-hit{fill:none;stroke:none}.er-arrow{fill:#888}.er-arrow.virtual{fill:#c9843b}';
     clone.insertBefore(style, clone.firstChild);
     const blob = new Blob([new XMLSerializer().serializeToString(clone)], {type: 'image/svg+xml'});
     const link = document.createElement('a');
@@ -394,24 +441,35 @@ export default (props: ErDiagramPropsInterface) => {
         <span className="er-title-text">{props.database}</span>
         <span className="er-count">{shownTables.length} tables · {relations.length} relations</span>
         <input placeholder="Filter (with related tables)" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <ColumnLabelSelect />
         <button type="button" onClick={fit}>Fit</button>
         <button type="button" onClick={() => { setZoom(1); setPan({x: 0, y: 0}); }}>100%</button>
         <button type="button" title="Forget moved positions" onClick={() => savePositions({})}>Auto layout</button>
         <button type="button" onClick={() => setExporting(true)}>Export SVG</button>
-        {!connection.readOnly && (
+        {!connection.readOnly && linkMode !== 'virtual' && (
           <button
             type="button"
             className={linkMode ? 'active' : ''}
-            onClick={() => { setLinkMode(!linkMode); setLinkSource(null); }}
-            title="Click column of table with foreign key, then referenced column of other table"
+            onClick={() => { setLinkMode(linkMode ? false : 'foreignKey'); setLinkSource(null); }}
+            title="Foreign key in database - click column of table with foreign key, then referenced column of other table"
           >
             {linkMode ? 'Cancel relation' : 'Add relation'}
+          </button>
+        )}
+        {linkMode !== 'foreignKey' && (
+          <button
+            type="button"
+            className={linkMode ? 'active' : ''}
+            onClick={() => { setLinkMode(linkMode ? false : 'virtual'); setLinkSource(null); }}
+            title="Relation known only to Flase, also of views - the database is not changed. Click column, then related column of other table"
+          >
+            {linkMode ? 'Cancel relation' : 'Add virtual relation'}
           </button>
         )}
         <span className="er-hint">
           {linkMode
             ? (linkSource ? `${linkSource.table}.${linkSource.column} → click referenced column` : 'Click column which will reference other table')
-            : 'Drag tables or background, wheel zooms, click opens table, right click on relation drops it'}
+            : 'Drag tables or background, wheel zooms, click opens table, right click on relation changes it'}
         </span>
       </div>
       <svg
@@ -426,6 +484,9 @@ export default (props: ErDiagramPropsInterface) => {
         <defs>
           <marker id="er-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="er-arrow" />
+          </marker>
+          <marker id="er-arrow-virtual" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" className="er-arrow virtual" />
           </marker>
         </defs>
         <g className="er-viewport" transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
@@ -442,7 +503,8 @@ export default (props: ErDiagramPropsInterface) => {
                 width={box.width}
                 height={box.height}
                 hovered={hovered === table.tableName}
-                linkMode={linkMode}
+                linkMode={!!linkMode}
+                labelMode={labelMode}
                 selectedColumn={linkSource?.table === table.tableName ? linkSource.column : null}
                 handlers={tableHandlers}
               />
@@ -452,6 +514,29 @@ export default (props: ErDiagramPropsInterface) => {
       </svg>
       {!tables.length && <div className="er-empty">Loading tables…</div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      {virtualForm && (
+        <VirtualRelationForm
+          tables={tables}
+          relation={virtualForm.relation}
+          isEdited={!!virtualForm.previous}
+          others={virtualRelations}
+          sharingRefused={sharingRefused(virtualForm.relation.from)}
+          busy={virtualBusy}
+          onSave={(relation) => changeVirtual(Relations.save(props.connection, props.database, relation, virtualForm.previous), () => setVirtualForm(null))}
+          onCancel={() => setVirtualForm(null)}
+        />
+      )}
+      {removedShared && (
+        <ConfirmPopup
+          label="Remove shared virtual relation"
+          confirmLabel="Remove"
+          danger
+          onConfirm={() => !virtualBusy && removeVirtual(removedShared)}
+          onCancel={() => setRemovedShared(null)}
+        >
+          {`${removedShared.from} → ${removedShared.to} will be removed for all users of this database.`}
+        </ConfirmPopup>
+      )}
       {foreignKey && (
         <ForeignKeyForm
           connection={props.connection}

@@ -32,6 +32,10 @@ enum CommandType {
   GET_BINARY_VALUE = 'GET_BINARY_VALUE',
   GET_CATALOGS = 'GET_CATALOGS',
   COMPARE_SCHEMA = 'COMPARE_SCHEMA',
+  /** relations of tables known only to Flase, shared by users of database */
+  GET_RELATIONS = 'GET_RELATIONS',
+  SAVE_RELATION = 'SAVE_RELATION',
+  DELETE_RELATION = 'DELETE_RELATION',
 }
 
 export default CommandType;

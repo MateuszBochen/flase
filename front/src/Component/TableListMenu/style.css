@@ -87,6 +87,14 @@
   box-shadow: inset 2px 0 0 var(--primary);
 }
 
+/* eye after name of view */
+.table-list-menu-root .table-list-view {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 0.75em;
+  opacity: 0.8;
+}
+
 /* loader / empty state of the list */
 .table-list-content .table-list-state {
   padding: 4px 8px;

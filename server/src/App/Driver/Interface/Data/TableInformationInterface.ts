@@ -8,6 +8,8 @@ interface TableInformationInterface {
   columns: ColumnInterface[],
   primaryColumns: ColumnInterface[],
   uniqueColumns: ColumnInterface[],
+  /** kind of view, missing for table */
+  view?: 'view' | 'materialized',
 }
 
 export default TableInformationInterface;
